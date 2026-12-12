@@ -1,0 +1,606 @@
+import { ChessBoard } from '../components/ChessBoard.js';
+import { SAMPLE_GAMES } from '../data/sampleGames.js';
+import {
+  cpToWinPct,
+  extractPuzzlesFromReview,
+  fetchChessComUserGames,
+  formatEval,
+  parsePgnGame,
+  runFullGameReview,
+} from '../engine/analyzer.js';
+import { playChessSound } from '../utils/sound.js';
+import { saveGamePuzzles } from '../utils/storage.js';
+
+export class GameReviewPage {
+  constructor(root, { onNavigateToPuzzles, onPuzzleCountChange }) {
+    this.root = root;
+    this.onNavigateToPuzzles = onNavigateToPuzzles;
+    this.onPuzzleCountChange = onPuzzleCountChange;
+
+    this.importMode = 'pgn'; // 'pgn' | 'username'
+    this.pgnInput = SAMPLE_GAMES[0].pgn;
+    this.usernameInput = '';
+    this.fetchedGames = [];
+    this.isFetching = false;
+    this.isAnalyzing = false;
+    this.progress = { done: 0, total: 0 };
+    this.errorMsg = '';
+    this.puzzleNotice = '';
+
+    this.parsedGame = null;
+    this.review = null;
+    this.currentPly = 0; // 0 = starting position, 1..N = after move ply-1
+    this.orientation = 'w';
+    this.puzzleSide = 'both';
+    this.importCollapsed = false;
+    this.board = null;
+
+    this.handleKeyDown = this.handleKeyDown.bind(this);
+    window.addEventListener('keydown', this.handleKeyDown);
+
+    // Load default sample game immediately so the board isn't empty
+    try {
+      this.parsedGame = parsePgnGame(this.pgnInput);
+    } catch {
+      // ignore
+    }
+
+    this.render();
+  }
+
+  destroy() {
+    window.removeEventListener('keydown', this.handleKeyDown);
+  }
+
+  handleKeyDown(e) {
+    if (['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      this.goToPly(this.currentPly - 1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      this.goToPly(this.currentPly + 1);
+    }
+  }
+
+  goToPly(ply) {
+    const total = this.parsedGame ? this.parsedGame.moves.length : 0;
+    const next = Math.max(0, Math.min(total, ply));
+    if (next === this.currentPly) return;
+    this.currentPly = next;
+
+    if (this.parsedGame && next > 0) {
+      const m = this.parsedGame.moves[next - 1];
+      if (m.san.includes('#') || m.san.includes('+')) playChessSound('check');
+      else if (m.captured) playChessSound('capture');
+      else playChessSound('move');
+    }
+
+    this.updateBoardAndPanels();
+  }
+
+  async startReview(pgnText) {
+    this.errorMsg = '';
+    this.puzzleNotice = '';
+
+    if (pgnText.trim().startsWith('http') && pgnText.includes('chess.com/game')) {
+      this.errorMsg =
+        'You pasted a Chess.com game URL. Copy the game PGN (Share → PGN on Chess.com) or use the "Chess.com Username" tab to pull your recent games directly!';
+      this.render();
+      return;
+    }
+
+    try {
+      this.parsedGame = parsePgnGame(pgnText);
+      this.review = null;
+      this.currentPly = 0;
+      this.isAnalyzing = true;
+      this.progress = { done: 0, total: this.parsedGame.fens.length };
+      this.render();
+
+      const review = await runFullGameReview(this.parsedGame, (done, total) => {
+        this.progress = { done, total };
+        const fill = this.root.querySelector('#review-progress-fill');
+        const label = this.root.querySelector('#review-progress-label');
+        if (fill) fill.style.width = `${Math.round((done / total) * 100)}%`;
+        if (label) label.textContent = `Analyzing position ${done} of ${total}…`;
+      });
+
+      this.review = review;
+      this.isAnalyzing = false;
+      this.importCollapsed = true;
+      this.currentPly = this.parsedGame.moves.length;
+      playChessSound('success');
+      this.render();
+    } catch (err) {
+      this.isAnalyzing = false;
+      this.errorMsg = err.message || 'Could not parse PGN.';
+      this.render();
+    }
+  }
+
+  async handleFetchUsername() {
+    this.errorMsg = '';
+    this.isFetching = true;
+    this.render();
+    try {
+      this.fetchedGames = await fetchChessComUserGames(this.usernameInput);
+      this.isFetching = false;
+      this.render();
+    } catch (err) {
+      this.isFetching = false;
+      this.errorMsg = err.message || 'Failed to fetch Chess.com games.';
+      this.render();
+    }
+  }
+
+  handleTurnIntoPuzzles() {
+    if (!this.review) return;
+    const extracted = extractPuzzlesFromReview(this.review, this.puzzleSide);
+    if (extracted.length === 0) {
+      this.puzzleNotice = 'No major mistakes or blunders found for the selected side — clean game!';
+      this.render();
+      return;
+    }
+    const { added } = saveGamePuzzles(extracted);
+    if (this.onPuzzleCountChange) this.onPuzzleCountChange();
+    this.puzzleNotice = `Saved ${added} new puzzle${added === 1 ? '' : 's'} (${extracted.length} tactical moments found) to My Game Puzzles!`;
+    playChessSound('success');
+    this.render();
+  }
+
+  getCurrentEval() {
+    if (!this.review) return { evalCp: 20, mateIn: null };
+    if (this.currentPly === 0) return this.review.initialEval;
+    return this.review.moves[this.currentPly - 1].evalAfter;
+  }
+
+  getCurrentArrows() {
+    if (!this.review || this.currentPly === 0) return [];
+    const m = this.review.moves[this.currentPly - 1];
+    const arrows = [];
+    if (m.bestMoveFrom && m.bestMoveTo && m.bestMoveSan !== m.san) {
+      arrows.push({ from: m.bestMoveFrom, to: m.bestMoveTo, color: '#4caf7d' });
+    }
+    if (m.classification.key === 'blunder' || m.classification.key === 'mistake') {
+      arrows.push({ from: m.from, to: m.to, color: '#e05a5a' });
+    }
+    return arrows;
+  }
+
+  updateBoardAndPanels() {
+    const fen = this.parsedGame ? this.parsedGame.fens[this.currentPly] : undefined;
+    const lastMove =
+      this.parsedGame && this.currentPly > 0
+        ? {
+            from: this.parsedGame.moves[this.currentPly - 1].from,
+            to: this.parsedGame.moves[this.currentPly - 1].to,
+          }
+        : null;
+
+    if (this.board) {
+      this.board.setState({
+        fen,
+        orientation: this.orientation,
+        interactive: false,
+        lastMove,
+        arrows: this.getCurrentArrows(),
+      });
+    }
+
+    // Update eval bar
+    const ev = this.getCurrentEval();
+    const winPct = ev.mateIn !== null && ev.mateIn !== undefined ? (ev.mateIn > 0 ? 98 : 2) : cpToWinPct(ev.evalCp);
+    const whiteBar = this.root.querySelector('#eval-bar-white');
+    const evalText = formatEval(ev.evalCp, ev.mateIn);
+    const topLabel = this.root.querySelector('#eval-label-top');
+    const botLabel = this.root.querySelector('#eval-label-bottom');
+    if (whiteBar) {
+      const displayPct = this.orientation === 'w' ? winPct : 100 - winPct;
+      whiteBar.style.height = `${Math.max(4, Math.min(96, displayPct))}%`;
+    }
+    if (topLabel && botLabel) {
+      const whiteWinning = winPct >= 50;
+      topLabel.textContent = whiteWinning ? '' : evalText;
+      botLabel.textContent = whiteWinning ? evalText : '';
+    }
+
+    // Highlight active move (scroll only inside .move-list-scroll, never the page)
+    const moveList = this.root.querySelector('.move-list-scroll');
+    this.root.querySelectorAll('.move-cell').forEach((cell) => {
+      const ply = Number(cell.dataset.ply);
+      const isActive = ply === this.currentPly;
+      cell.classList.toggle('active', isActive);
+      if (isActive && moveList) {
+        const cellTop = cell.offsetTop;
+        const cellBottom = cellTop + cell.offsetHeight;
+        if (cellTop < moveList.scrollTop) {
+          moveList.scrollTop = cellTop;
+        } else if (cellBottom > moveList.scrollTop + moveList.clientHeight) {
+          moveList.scrollTop = cellBottom - moveList.clientHeight;
+        }
+      }
+    });
+
+    // Update Coach Callout
+    const coachEl = this.root.querySelector('#coach-callout');
+    if (coachEl) {
+      coachEl.innerHTML = this.renderCoachHtml();
+    }
+  }
+
+  renderCoachHtml() {
+    if (!this.review) {
+      return `<div class="coach-box">
+        <div class="coach-title">Ready to Review</div>
+        <p class="coach-desc">Paste your Chess.com PGN or pick a sample game, then click <strong>Analyze Game</strong> to evaluate every move and generate custom puzzles.</p>
+      </div>`;
+    }
+    if (this.currentPly === 0) {
+      return `<div class="coach-box">
+        <div class="coach-title">Starting Position</div>
+        <p class="coach-desc">Use the arrow keys or move list to step through the game. Green arrows highlight missed best moves.</p>
+      </div>`;
+    }
+    const m = this.review.moves[this.currentPly - 1];
+    const cls = m.classification;
+    const boxTone =
+      cls.key === 'best' || cls.key === 'excellent' || cls.key === 'good'
+        ? 'is-good'
+        : cls.key === 'blunder' || cls.key === 'mistake'
+        ? 'is-bad'
+        : '';
+    const side = m.color === 'w' ? 'White' : 'Black';
+    const bestNote =
+      m.bestMoveSan && m.bestMoveSan !== m.san
+        ? ` Engine preferred <strong>${m.bestMoveSan}</strong> (${formatEval(m.evalBefore.evalCp, m.evalBefore.mateIn)}).`
+        : ' Top engine choice!';
+
+    return `<div class="coach-box ${boxTone}">
+      <div class="coach-title">
+        <span>${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san} — ${cls.label}</span>
+        <span class="badge-class cls-${cls.key}">${cls.symbol} ${formatEval(m.evalAfter.evalCp, m.evalAfter.mateIn)}</span>
+      </div>
+      <p class="coach-desc">${side} lost ${Math.round(m.winLoss)}% win probability.${bestNote}</p>
+    </div>`;
+  }
+
+  renderMoveRows() {
+    if (!this.parsedGame) return '<div class="empty-state">No game loaded.</div>';
+    const moves = this.review ? this.review.moves : this.parsedGame.moves;
+    let html = '';
+    for (let i = 0; i < moves.length; i += 2) {
+      const wMove = moves[i];
+      const bMove = moves[i + 1];
+      const wBadge = wMove.classification
+        ? `<span class="badge-class cls-${wMove.classification.key}">${wMove.classification.symbol}</span>`
+        : '';
+      const bBadge =
+        bMove && bMove.classification
+          ? `<span class="badge-class cls-${bMove.classification.key}">${bMove.classification.symbol}</span>`
+          : '';
+
+      html += `<div class="move-row">
+        <div class="move-num">${wMove.moveNumber}.</div>
+        <div class="move-cell ${this.currentPly === i + 1 ? 'active' : ''}" data-ply="${i + 1}">
+          <span>${wMove.san}</span>${wBadge}
+        </div>
+        <div class="move-cell ${bMove && this.currentPly === i + 2 ? 'active' : ''}" data-ply="${bMove ? i + 2 : ''}">
+          ${bMove ? `<span>${bMove.san}</span>${bBadge}` : ''}
+        </div>
+      </div>`;
+    }
+    return html;
+  }
+
+  render() {
+    const headers = this.parsedGame?.headers || {
+      white: 'White',
+      black: 'Black',
+      whiteElo: '?',
+      blackElo: '?',
+    };
+    const topPlayer =
+      this.orientation === 'w'
+        ? { name: headers.black, elo: headers.blackElo, color: 'b' }
+        : { name: headers.white, elo: headers.whiteElo, color: 'w' };
+    const botPlayer =
+      this.orientation === 'w'
+        ? { name: headers.white, elo: headers.whiteElo, color: 'w' }
+        : { name: headers.black, elo: headers.blackElo, color: 'b' };
+
+    const ev = this.getCurrentEval();
+    const winPct = ev.mateIn !== null && ev.mateIn !== undefined ? (ev.mateIn > 0 ? 98 : 2) : cpToWinPct(ev.evalCp);
+    const displayPct = this.orientation === 'w' ? winPct : 100 - winPct;
+    const evalText = formatEval(ev.evalCp, ev.mateIn);
+
+    this.root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Game Review &amp; Puzzle Studio</h1>
+          <p class="page-subtitle">Paste your Chess.com PGN game code or fetch by username to spot blunders and turn them into training puzzles.</p>
+        </div>
+      </div>
+
+      <div class="study-grid">
+        <div class="board-column">
+          <div class="player-strip">
+            <span class="player-name"><span class="player-dot ${topPlayer.color}"></span>${topPlayer.name}</span>
+            <span class="player-elo">${topPlayer.elo}</span>
+          </div>
+
+          <div class="board-with-eval">
+            <div class="eval-bar-wrap" title="Engine Evaluation">
+              <span class="eval-bar-label top" id="eval-label-top">${winPct < 50 ? evalText : ''}</span>
+              <div class="eval-bar-white" id="eval-bar-white" style="height: ${Math.max(4, Math.min(96, displayPct))}%"></div>
+              <span class="eval-bar-label bottom" id="eval-label-bottom">${winPct >= 50 ? evalText : ''}</span>
+            </div>
+            <div class="board-mount" id="review-board-mount"></div>
+          </div>
+
+          <div class="player-strip">
+            <span class="player-name"><span class="player-dot ${botPlayer.color}"></span>${botPlayer.name}</span>
+            <span class="player-elo">${botPlayer.elo}</span>
+          </div>
+
+          <div class="board-toolbar">
+            <div class="nav-controls">
+              <button class="btn btn-sm" id="btn-first" title="Start">|&lt;</button>
+              <button class="btn btn-sm" id="btn-prev" title="Previous move">&lt;</button>
+              <button class="btn btn-sm" id="btn-next" title="Next move">&gt;</button>
+              <button class="btn btn-sm" id="btn-last" title="End">&gt;|</button>
+            </div>
+            <button class="btn btn-sm" id="btn-flip">Flip Board</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="panel">
+            <div class="panel-title" style="${this.importCollapsed ? 'margin-bottom: 0;' : ''}">
+              <span>${this.importCollapsed ? `${headers.white} vs ${headers.black}` : 'Import from Chess.com'}</span>
+              ${
+                this.importCollapsed
+                  ? `<button class="btn btn-sm" id="btn-toggle-import">Import / Change Game</button>`
+                  : `<div class="segmented">
+                      <button class="segmented-btn ${this.importMode === 'pgn' ? 'active' : ''}" data-import-mode="pgn">Paste PGN</button>
+                      <button class="segmented-btn ${this.importMode === 'username' ? 'active' : ''}" data-import-mode="username">Chess.com User</button>
+                    </div>`
+              }
+            </div>
+
+            ${
+              this.importCollapsed
+                ? ''
+                : `
+            ${
+              this.importMode === 'pgn'
+                ? `
+              <textarea id="pgn-textarea" class="textarea-pgn" placeholder="Paste your Chess.com PGN code here...">${this.pgnInput}</textarea>
+              <div class="chip-list">
+                ${SAMPLE_GAMES.map(
+                  (g) => `<button class="chip-btn" data-sample-id="${g.id}" title="${g.subtitle}">${g.label}</button>`
+                ).join('')}
+              </div>
+              <div style="margin-top: 0.85rem; display: flex; gap: 0.6rem; align-items: center;">
+                <button class="btn btn-primary" id="btn-analyze" ${this.isAnalyzing ? 'disabled' : ''}>
+                  ${this.isAnalyzing ? 'Analyzing…' : 'Analyze Game'}
+                </button>
+                ${
+                  this.parsedGame?.headers?.opening
+                    ? `<span style="font-size: 0.8rem; color: var(--text-secondary);">${this.parsedGame.headers.eco ? this.parsedGame.headers.eco + ' • ' : ''}${this.parsedGame.headers.opening}</span>`
+                    : ''
+                }
+              </div>
+            `
+                : `
+              <div style="display: flex; gap: 0.5rem;">
+                <input id="chesscom-user" class="input-field" type="text" placeholder="Enter Chess.com username (e.g. hikaru)" value="${this.usernameInput}" />
+                <button class="btn btn-primary" id="btn-fetch-user" ${this.isFetching ? 'disabled' : ''}>
+                  ${this.isFetching ? 'Loading…' : 'Fetch'}
+                </button>
+              </div>
+              ${
+                this.fetchedGames.length > 0
+                  ? `<div class="item-list" style="margin-top: 0.75rem; max-height: 200px;">
+                      ${this.fetchedGames
+                        .map(
+                          (g, idx) => `
+                        <button class="item-card" data-fetched-idx="${idx}">
+                          <div class="item-card-top">
+                            <span>${g.white.username} (${g.white.rating}) vs ${g.black.username} (${g.black.rating})</span>
+                            <span style="font-family: var(--font-mono); font-size: 0.76rem; color: var(--accent-amber);">${g.time_class || 'chess'}</span>
+                          </div>
+                          <div class="item-card-sub">Click to load &amp; analyze this game</div>
+                        </button>`
+                        )
+                        .join('')}
+                    </div>`
+                  : `<p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0.65rem 0 0;">Pulls your 15 most recent public games directly from Chess.com.</p>`
+              }
+            `
+            }
+            `
+            }
+
+            ${
+              this.isAnalyzing
+                ? `<div style="margin-top: 0.85rem;">
+                    <div id="review-progress-label" style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.35rem;">
+                      Analyzing position ${this.progress.done} of ${this.progress.total}…
+                    </div>
+                    <div class="progress-track">
+                      <div class="progress-fill" id="review-progress-fill" style="width: ${this.progress.total ? Math.round((this.progress.done / this.progress.total) * 100) : 5}%"></div>
+                    </div>
+                  </div>`
+                : ''
+            }
+
+            ${this.errorMsg ? `<div class="alert-inline alert-error">${this.errorMsg}</div>` : ''}
+          </div>
+
+          <div class="panel">
+            ${
+              this.review
+                ? `
+              <div class="accuracy-row">
+                <div class="accuracy-card">
+                  <div>
+                    <div style="font-size: 0.76rem; color: var(--text-secondary);">White Accuracy</div>
+                    <div style="font-size: 0.85rem; font-weight: 600;">${headers.white}</div>
+                  </div>
+                  <div class="accuracy-score" style="color: var(--text-primary);">${this.review.summary.whiteAccuracy}%</div>
+                </div>
+                <div class="accuracy-card">
+                  <div>
+                    <div style="font-size: 0.76rem; color: var(--text-secondary);">Black Accuracy</div>
+                    <div style="font-size: 0.85rem; font-weight: 600;">${headers.black}</div>
+                  </div>
+                  <div class="accuracy-score" style="color: var(--accent-amber);">${this.review.summary.blackAccuracy}%</div>
+                </div>
+              </div>
+            `
+                : ''
+            }
+
+            <div id="coach-callout">${this.renderCoachHtml()}</div>
+
+            <div class="move-list-scroll">${this.renderMoveRows()}</div>
+
+            ${
+              this.review
+                ? `
+              <div style="margin-top: 0.95rem; padding-top: 0.85rem; border-top: 1px solid var(--border-subtle); display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; justify-content: space-between;">
+                <div style="display: flex; align-items: center; gap: 0.45rem;">
+                  <select id="puzzle-side-select" class="select-compact" title="Which side's mistakes to turn into puzzles">
+                    <option value="both" ${this.puzzleSide === 'both' ? 'selected' : ''}>Both Sides</option>
+                    <option value="w" ${this.puzzleSide === 'w' ? 'selected' : ''}>White Mistakes</option>
+                    <option value="b" ${this.puzzleSide === 'b' ? 'selected' : ''}>Black Mistakes</option>
+                  </select>
+                  <button class="btn btn-success" id="btn-make-puzzles">Turn Mistakes into Puzzles</button>
+                </div>
+                ${
+                  this.puzzleNotice
+                    ? `<button class="btn btn-sm btn-primary" id="btn-go-puzzles">Practice My Puzzles →</button>`
+                    : ''
+                }
+              </div>
+              ${this.puzzleNotice ? `<div class="alert-inline alert-success">${this.puzzleNotice}</div>` : ''}
+            `
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Mount Board
+    const boardMount = this.root.querySelector('#review-board-mount');
+    const fen = this.parsedGame ? this.parsedGame.fens[this.currentPly] : undefined;
+    const lastMove =
+      this.parsedGame && this.currentPly > 0
+        ? {
+            from: this.parsedGame.moves[this.currentPly - 1].from,
+            to: this.parsedGame.moves[this.currentPly - 1].to,
+          }
+        : null;
+
+    this.board = new ChessBoard(boardMount, {
+      fen,
+      orientation: this.orientation,
+      interactive: false,
+      lastMove,
+      arrows: this.getCurrentArrows(),
+    });
+
+    this.bindEvents();
+  }
+
+  bindEvents() {
+    this.root.querySelector('#btn-first')?.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.goToPly(0);
+    });
+    this.root.querySelector('#btn-prev')?.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.goToPly(this.currentPly - 1);
+    });
+    this.root.querySelector('#btn-next')?.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.goToPly(this.currentPly + 1);
+    });
+    this.root.querySelector('#btn-last')?.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.goToPly(this.parsedGame ? this.parsedGame.moves.length : 0);
+    });
+    this.root.querySelector('#btn-flip')?.addEventListener('click', () => {
+      this.orientation = this.orientation === 'w' ? 'b' : 'w';
+      this.render();
+    });
+    this.root.querySelector('#btn-toggle-import')?.addEventListener('click', () => {
+      this.importCollapsed = false;
+      this.render();
+    });
+
+    this.root.querySelectorAll('[data-import-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.importMode = btn.dataset.importMode;
+        this.errorMsg = '';
+        this.render();
+      });
+    });
+
+    const pgnArea = this.root.querySelector('#pgn-textarea');
+    pgnArea?.addEventListener('input', (e) => {
+      this.pgnInput = e.target.value;
+    });
+
+    this.root.querySelectorAll('[data-sample-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const found = SAMPLE_GAMES.find((g) => g.id === btn.dataset.sampleId);
+        if (found) {
+          this.pgnInput = found.pgn;
+          this.startReview(found.pgn);
+        }
+      });
+    });
+
+    this.root.querySelector('#btn-analyze')?.addEventListener('click', () => {
+      this.startReview(this.pgnInput);
+    });
+
+    const userField = this.root.querySelector('#chesscom-user');
+    userField?.addEventListener('input', (e) => {
+      this.usernameInput = e.target.value;
+    });
+    userField?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.handleFetchUsername();
+    });
+    this.root.querySelector('#btn-fetch-user')?.addEventListener('click', () => this.handleFetchUsername());
+
+    this.root.querySelectorAll('[data-fetched-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const g = this.fetchedGames[Number(btn.dataset.fetchedIdx)];
+        if (g && g.pgn) {
+          this.pgnInput = g.pgn;
+          this.importMode = 'pgn';
+          this.startReview(g.pgn);
+        }
+      });
+    });
+
+    this.root.querySelectorAll('.move-cell[data-ply]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const ply = Number(cell.dataset.ply);
+        if (!Number.isNaN(ply)) this.goToPly(ply);
+      });
+    });
+
+    this.root.querySelector('#puzzle-side-select')?.addEventListener('change', (e) => {
+      this.puzzleSide = e.target.value;
+    });
+    this.root.querySelector('#btn-make-puzzles')?.addEventListener('click', () => this.handleTurnIntoPuzzles());
+    this.root.querySelector('#btn-go-puzzles')?.addEventListener('click', () => {
+      if (this.onNavigateToPuzzles) this.onNavigateToPuzzles('game');
+    });
+  }
+}
