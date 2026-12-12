@@ -3,6 +3,7 @@ const KEYS = {
   PUZZLE_STATS: 'chess_study_puzzle_stats_v1',
   OPENING_PROGRESS: 'chess_study_opening_progress_v1',
   PREFS: 'chess_study_prefs_v1',
+  ANALYZED_GAMES: 'chess_study_analyzed_games_v1',
 };
 
 function safeRead(key, fallback) {
@@ -90,11 +91,38 @@ export function markVariationMastered(variationId) {
 }
 
 export function getPrefs() {
-  return safeRead(KEYS.PREFS, { boardTheme: 'walnut', muted: false });
+  return safeRead(KEYS.PREFS, { boardTheme: 'walnut', muted: false, defaultChessComUser: '' });
 }
 
 export function savePrefs(partial) {
   const next = { ...getPrefs(), ...partial };
   safeWrite(KEYS.PREFS, next);
   return next;
+}
+
+export function getAnalyzedGames() {
+  return safeRead(KEYS.ANALYZED_GAMES, []);
+}
+
+export function saveAnalyzedGame(parsedGame, review) {
+  const existing = getAnalyzedGames();
+  const sig = `${review.headers.white}|${review.headers.black}|${review.headers.date}|${review.moves.length}`;
+  const filtered = existing.filter((g) => g.sig !== sig);
+  const entry = {
+    id: `reviewed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    sig,
+    savedAt: new Date().toISOString(),
+    pgn: parsedGame.pgn,
+    parsedGame,
+    review,
+  };
+  const updated = [entry, ...filtered].slice(0, 20);
+  safeWrite(KEYS.ANALYZED_GAMES, updated);
+  return updated;
+}
+
+export function deleteAnalyzedGame(id) {
+  const updated = getAnalyzedGames().filter((g) => g.id !== id);
+  safeWrite(KEYS.ANALYZED_GAMES, updated);
+  return updated;
 }

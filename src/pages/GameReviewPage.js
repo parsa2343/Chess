@@ -9,7 +9,14 @@ import {
   runFullGameReview,
 } from '../engine/analyzer.js';
 import { playChessSound } from '../utils/sound.js';
-import { saveGamePuzzles } from '../utils/storage.js';
+import {
+  deleteAnalyzedGame,
+  getAnalyzedGames,
+  getPrefs,
+  saveAnalyzedGame,
+  saveGamePuzzles,
+  savePrefs,
+} from '../utils/storage.js';
 
 export class GameReviewPage {
   constructor(root, { onNavigateToPuzzles, onPuzzleCountChange }) {
@@ -17,10 +24,13 @@ export class GameReviewPage {
     this.onNavigateToPuzzles = onNavigateToPuzzles;
     this.onPuzzleCountChange = onPuzzleCountChange;
 
-    this.importMode = 'pgn'; // 'pgn' | 'username'
+    const prefs = getPrefs();
+    this.defaultUsername = prefs.defaultChessComUser || '';
+    this.importMode = this.defaultUsername ? 'username' : 'pgn'; // 'pgn' | 'username'
     this.pgnInput = SAMPLE_GAMES[0].pgn;
-    this.usernameInput = '';
+    this.usernameInput = this.defaultUsername;
     this.fetchedGames = [];
+    this.analyzedGames = getAnalyzedGames();
     this.isFetching = false;
     this.isAnalyzing = false;
     this.progress = { done: 0, total: 0 };
@@ -46,6 +56,10 @@ export class GameReviewPage {
     }
 
     this.render();
+
+    if (this.defaultUsername) {
+      this.handleFetchUsername({ silent: true });
+    }
   }
 
   destroy() {
@@ -107,6 +121,7 @@ export class GameReviewPage {
       });
 
       this.review = review;
+      this.analyzedGames = saveAnalyzedGame(this.parsedGame, review);
       this.isAnalyzing = false;
       this.importCollapsed = true;
       this.currentPly = this.parsedGame.moves.length;
@@ -119,8 +134,9 @@ export class GameReviewPage {
     }
   }
 
-  async handleFetchUsername() {
-    this.errorMsg = '';
+  async handleFetchUsername({ silent = false } = {}) {
+    if (!this.usernameInput.trim()) return;
+    if (!silent) this.errorMsg = '';
     this.isFetching = true;
     this.render();
     try {
@@ -129,9 +145,23 @@ export class GameReviewPage {
       this.render();
     } catch (err) {
       this.isFetching = false;
-      this.errorMsg = err.message || 'Failed to fetch Chess.com games.';
+      if (!silent) {
+        this.errorMsg = err.message || 'Failed to fetch Chess.com games.';
+      }
       this.render();
     }
+  }
+
+  loadSavedReview(entry) {
+    this.parsedGame = entry.parsedGame;
+    this.review = entry.review;
+    this.pgnInput = entry.pgn || '';
+    this.currentPly = entry.parsedGame.moves.length;
+    this.importCollapsed = true;
+    this.errorMsg = '';
+    this.puzzleNotice = '';
+    playChessSound('move');
+    this.render();
   }
 
   handleTurnIntoPuzzles() {
@@ -183,8 +213,7 @@ export class GameReviewPage {
   }
 
   shouldAutoShowPopup(badge) {
-    if (!badge) return false;
-    return ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder'].includes(badge.key);
+    return Boolean(badge);
   }
 
   updateBoardAndPanels() {
@@ -410,12 +439,23 @@ export class GameReviewPage {
               </div>
             `
                 : `
-              <div style="display: flex; gap: 0.5rem;">
-                <input id="chesscom-user" class="input-field" type="text" placeholder="Enter Chess.com username (e.g. hikaru)" value="${this.usernameInput}" />
+              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                <input id="chesscom-user" class="input-field" style="flex: 1; min-width: 150px;" type="text" placeholder="Enter Chess.com username" value="${this.usernameInput}" />
                 <button class="btn btn-primary" id="btn-fetch-user" ${this.isFetching ? 'disabled' : ''}>
                   ${this.isFetching ? 'Loading…' : 'Fetch'}
                 </button>
+                <button class="btn btn-sm" id="btn-set-default-user" title="Save as default Chess.com account">
+                  ${this.defaultUsername && this.defaultUsername.toLowerCase() === this.usernameInput.trim().toLowerCase() ? '✓ Default' : 'Set Default'}
+                </button>
               </div>
+              ${
+                this.defaultUsername
+                  ? `<div style="margin-top: 0.45rem; display: flex; align-items: center; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary);">
+                      <span>Default account: <strong style="color: var(--accent-amber);">${this.defaultUsername}</strong> (auto-loads on open)</span>
+                      <button class="btn btn-sm" id="btn-clear-default-user" style="padding: 0.12rem 0.45rem; font-size: 0.74rem;">Clear</button>
+                    </div>`
+                  : ''
+              }
               ${
                 this.fetchedGames.length > 0
                   ? `<div class="item-list" style="margin-top: 0.75rem; max-height: 200px;">
@@ -432,7 +472,7 @@ export class GameReviewPage {
                         )
                         .join('')}
                     </div>`
-                  : `<p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0.65rem 0 0;">Pulls your 15 most recent public games directly from Chess.com.</p>`
+                  : `<p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0.65rem 0 0;">${this.isFetching ? 'Fetching recent games…' : 'Pulls your 15 most recent public games directly from Chess.com.'}</p>`
               }
             `
             }
@@ -504,6 +544,37 @@ export class GameReviewPage {
               ${this.puzzleNotice ? `<div class="alert-inline alert-success">${this.puzzleNotice}</div>` : ''}
             `
                 : ''
+            }
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">
+              <span>Analyzed Games (${this.analyzedGames.length})</span>
+              <span style="font-size: 0.76rem; color: var(--text-secondary);">Saved locally on your device</span>
+            </div>
+            ${
+              this.analyzedGames.length === 0
+                ? `<div class="empty-state" style="padding: 1rem;">No analyzed games saved yet. Analyze any game to save it here for instant review!</div>`
+                : `<div class="item-list" style="max-height: 220px;">
+                    ${this.analyzedGames
+                      .map((item) => {
+                        const h = item.review.headers;
+                        const s = item.review.summary;
+                        return `<div class="item-card" data-saved-review-id="${item.id}">
+                          <div class="item-card-top">
+                            <span>${h.white} vs ${h.black}</span>
+                            <span style="display: flex; align-items: center; gap: 0.4rem;">
+                              <span style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-amber);">${s.whiteAccuracy}% / ${s.blackAccuracy}%</span>
+                              <button class="btn btn-sm" data-delete-review-id="${item.id}" title="Remove saved game" style="padding: 0.1rem 0.4rem;">×</button>
+                            </span>
+                          </div>
+                          <div class="item-card-sub">
+                            ${h.result} • ${item.review.moves.length} plies${h.opening ? ` • ${h.opening}` : ''}
+                          </div>
+                        </div>`;
+                      })
+                      .join('')}
+                  </div>`
             }
           </div>
         </div>
@@ -596,6 +667,36 @@ export class GameReviewPage {
       if (e.key === 'Enter') this.handleFetchUsername();
     });
     this.root.querySelector('#btn-fetch-user')?.addEventListener('click', () => this.handleFetchUsername());
+
+    this.root.querySelector('#btn-set-default-user')?.addEventListener('click', () => {
+      const clean = this.usernameInput.trim();
+      if (!clean) return;
+      this.defaultUsername = clean;
+      savePrefs({ defaultChessComUser: clean });
+      this.handleFetchUsername();
+    });
+
+    this.root.querySelector('#btn-clear-default-user')?.addEventListener('click', () => {
+      this.defaultUsername = '';
+      savePrefs({ defaultChessComUser: '' });
+      this.render();
+    });
+
+    this.root.querySelectorAll('[data-saved-review-id]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-delete-review-id]')) return;
+        const found = this.analyzedGames.find((x) => x.id === card.dataset.savedReviewId);
+        if (found) this.loadSavedReview(found);
+      });
+    });
+
+    this.root.querySelectorAll('[data-delete-review-id]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.analyzedGames = deleteAnalyzedGame(btn.dataset.deleteReviewId);
+        this.render();
+      });
+    });
 
     this.root.querySelectorAll('[data-fetched-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
