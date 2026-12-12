@@ -1024,3 +1024,141 @@ select {
 .nav-tab {
   touch-action: manipulation;
 }
+
+/* Chess.com-style Move Classification Badges on Board & Move List */
+.cls-brilliant {
+  color: #26c2a3;
+  background: rgba(38, 194, 163, 0.16);
+}
+
+.cls-great {
+  color: #5ea3d0;
+  background: rgba(94, 163, 208, 0.16);
+}
+
+.sq-move-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #191b20;
+  font-family: var(--font-sans);
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  z-index: 8;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  padding: 0;
+  transition: transform 0.12s ease;
+}
+
+.sq-move-badge:hover {
+  transform: scale(1.12);
+}
+
+.badge-brilliant {
+  background: #26c2a3;
+  color: #0d1d1a;
+}
+
+.badge-great {
+  background: #5c8bb0;
+  color: #ffffff;
+}
+
+.badge-best,
+.badge-excellent {
+  background: #81b64c;
+  color: #131c0b;
+}
+
+.badge-good {
+  background: #96bc4b;
+  color: #131c0b;
+}
+
+.badge-book {
+  background: #a8875a;
+  color: #ffffff;
+}
+
+.badge-inaccuracy {
+  background: #f7c631;
+  color: #1d1705;
+}
+
+.badge-mistake {
+  background: #e68a45;
+  color: #1e1105;
+}
+
+.badge-blunder {
+  background: #ca3431;
+  color: #ffffff;
+}
+
+/* Floating Explanation Popup next to the Badge */
+.badge-popup {
+  position: absolute;
+  z-index: 12;
+  width: min(240px, 56%);
+  background: rgba(25, 27, 32, 0.96);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0.55rem 0.68rem;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+
+.badge-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+
+.badge-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.badge-popup-move {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge-popup-close {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+}
+
+.badge-popup-close:hover {
+  color: var(--text-primary);
+}
+
+.badge-popup-body {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.38;
+  color: var(--text-secondary);
+}

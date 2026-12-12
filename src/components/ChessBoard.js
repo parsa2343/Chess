@@ -13,6 +13,9 @@ export class ChessBoard {
     this.onMove = options.onMove || null;
     this.lastMove = options.lastMove || null;
     this.arrows = options.arrows || [];
+    this.moveBadge = options.moveBadge || null;
+    this.showBadgePopup = options.showBadgePopup ?? false;
+    this.onBadgeToggle = options.onBadgeToggle || null;
     this.selectedSquare = null;
     this.legalTargets = [];
     this.pendingPromotion = null;
@@ -21,7 +24,7 @@ export class ChessBoard {
     this.render();
   }
 
-  setState({ fen, orientation, interactive, lastMove, arrows }) {
+  setState({ fen, orientation, interactive, lastMove, arrows, moveBadge, showBadgePopup }) {
     if (fen !== undefined) {
       this.chess.load(fen);
       this.selectedSquare = null;
@@ -32,6 +35,8 @@ export class ChessBoard {
     if (interactive !== undefined) this.interactive = interactive;
     if (lastMove !== undefined) this.lastMove = lastMove;
     if (arrows !== undefined) this.arrows = arrows;
+    if (moveBadge !== undefined) this.moveBadge = moveBadge;
+    if (showBadgePopup !== undefined) this.showBadgePopup = showBadgePopup;
     this.render();
   }
 
@@ -202,10 +207,32 @@ export class ChessBoard {
           ? `<div class="piece-wrap ${draggable ? 'is-draggable' : ''}" draggable="${draggable}">${getPieceSvg(piece.color, piece.type)}</div>`
           : '';
 
+        const badgeHtml =
+          this.moveBadge && this.moveBadge.square === sq
+            ? `<button type="button" class="sq-move-badge badge-${this.moveBadge.key}" id="board-move-badge" title="${this.moveBadge.label}: click for details">${this.moveBadge.symbol}</button>`
+            : '';
+
         squaresHtml += `<div class="${classes.join(' ')}" data-square="${sq}">
-          ${rankLabel}${fileLabel}${hintHtml}${pieceHtml}
+          ${rankLabel}${fileLabel}${hintHtml}${pieceHtml}${badgeHtml}
         </div>`;
       }
+    }
+
+    let badgePopupHtml = '';
+    if (this.moveBadge && this.showBadgePopup) {
+      const coords = this.squareToCoords(this.moveBadge.square);
+      const alignRight = coords.x > 55;
+      const alignBottom = coords.y > 62;
+      const leftPct = alignRight ? Math.max(4, coords.x - 58) : Math.min(46, coords.x + 4);
+      const topPct = alignBottom ? Math.max(4, coords.y - 32) : Math.min(68, coords.y + 4);
+      badgePopupHtml = `<div class="badge-popup" style="left: ${leftPct}%; top: ${topPct}%;">
+        <div class="badge-popup-head">
+          <span class="badge-pill badge-${this.moveBadge.key}">${this.moveBadge.symbol} ${this.moveBadge.label}</span>
+          <span class="badge-popup-move">${this.moveBadge.title || ''}</span>
+          <button type="button" class="badge-popup-close" id="btn-close-badge-popup" aria-label="Close">×</button>
+        </div>
+        <p class="badge-popup-body">${this.moveBadge.reason || ''}</p>
+      </div>`;
     }
 
     let promoHtml = '';
@@ -231,6 +258,7 @@ export class ChessBoard {
       <div class="chessboard-frame">
         <div class="chessboard-grid">${squaresHtml}</div>
         ${this.renderArrowsSvg()}
+        ${badgePopupHtml}
         ${promoHtml}
       </div>
     `;
@@ -282,6 +310,20 @@ export class ChessBoard {
         e.stopPropagation();
         this.completePromotion(btn.dataset.promo);
       });
+    });
+
+    this.container.querySelector('#board-move-badge')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.showBadgePopup = !this.showBadgePopup;
+      if (this.onBadgeToggle) this.onBadgeToggle(this.showBadgePopup);
+      this.render();
+    });
+
+    this.container.querySelector('#btn-close-badge-popup')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.showBadgePopup = false;
+      if (this.onBadgeToggle) this.onBadgeToggle(false);
+      this.render();
     });
   }
 }

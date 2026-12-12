@@ -97,23 +97,121 @@ export function formatEval(evalCp, mateIn) {
   return (pawns > 0 ? '+' : '') + pawns.toFixed(1);
 }
 
-// Classify move based on win% loss for the side that moved
-export function classifyMove({ winLoss, playedSan, bestSan, ply, isCapture, evalBeforeForMover, evalAfterForMover }) {
+function materialBalanceForMover(fen, moverColor) {
+  const vals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  const boardPart = fen.split(' ')[0];
+  let w = 0;
+  let b = 0;
+  for (const ch of boardPart) {
+    const low = ch.toLowerCase();
+    if (!vals[low]) continue;
+    if (ch === ch.toUpperCase()) w += vals[low];
+    else b += vals[low];
+  }
+  return moverColor === 'w' ? w - b : b - w;
+}
+
+// Classify move based on win% loss, tactical context, and material sacrifice
+export function classifyMove({
+  winLoss,
+  playedSan,
+  bestSan,
+  ply,
+  isCapture,
+  evalBeforeForMover,
+  evalAfterForMover,
+  fenBefore,
+  fenAfter,
+  color,
+  mateAfter,
+}) {
+  const bestHint = bestSan && bestSan !== playedSan ? ` ${bestSan} was stronger.` : '';
+  const matBefore = fenBefore ? materialBalanceForMover(fenBefore, color) : 0;
+  const matAfter = fenAfter ? materialBalanceForMover(fenAfter, color) : 0;
+  const matDelta = matAfter - matBefore;
+
   if (ply < 6 && winLoss < 2.5) {
-    return { key: 'book', label: 'Book', symbol: '📖' };
+    return {
+      key: 'book',
+      label: 'Book',
+      symbol: '📖',
+      reason: `${playedSan} is standard opening theory, developing smoothly for the middlegame.`,
+    };
   }
-  if (playedSan === bestSan) {
-    // Check if it was a sacrifice that kept/gained advantage
-    if (!isCapture && evalBeforeForMover >= 50 && evalAfterForMover >= 120 && ply >= 10) {
-      return { key: 'best', label: 'Best', symbol: '★' };
+
+  if (playedSan === bestSan || winLoss <= 0.4) {
+    // Brilliant: sacrifices material or plays a bold non-capturing strike that keeps a winning/strong edge
+    if (ply >= 8 && matDelta <= 0 && !isCapture && evalAfterForMover >= 150 && evalBeforeForMover < evalAfterForMover - 40) {
+      return {
+        key: 'brilliant',
+        label: 'Brilliant',
+        symbol: '!!',
+        reason: `Brilliant! ${playedSan} is a bold tactical strike that seizes a decisive advantage.`,
+      };
     }
-    return { key: 'best', label: 'Best', symbol: '★' };
+    // Great: finds a forced mate or swings a critical position
+    if (playedSan.includes('#') || (mateAfter !== null && mateAfter !== undefined && Math.abs(mateAfter) <= 3)) {
+      return {
+        key: 'great',
+        label: 'Great',
+        symbol: '!',
+        reason: `Great move! ${playedSan} creates an unstoppable mating threat.`,
+      };
+    }
+    if (ply >= 8 && evalBeforeForMover <= 80 && evalAfterForMover >= 140) {
+      return {
+        key: 'great',
+        label: 'Great',
+        symbol: '!',
+        reason: `Great find! ${playedSan} turns a tense position into a clear advantage.`,
+      };
+    }
+    return {
+      key: 'best',
+      label: 'Best',
+      symbol: '★',
+      reason: `${playedSan} is the top engine choice, maintaining maximum pressure.`,
+    };
   }
-  if (winLoss <= 2.0) return { key: 'excellent', label: 'Excellent', symbol: '!' };
-  if (winLoss <= 5.0) return { key: 'good', label: 'Good', symbol: '✓' };
-  if (winLoss <= 10.0) return { key: 'inaccuracy', label: 'Inaccuracy', symbol: '?!' };
-  if (winLoss <= 20.0) return { key: 'mistake', label: 'Mistake', symbol: '?' };
-  return { key: 'blunder', label: 'Blunder', symbol: '??' };
+
+  if (winLoss <= 2.0) {
+    return {
+      key: 'excellent',
+      label: 'Excellent',
+      symbol: '!',
+      reason: `${playedSan} is nearly as strong as the best move, keeping the position solid.`,
+    };
+  }
+  if (winLoss <= 5.5) {
+    return {
+      key: 'good',
+      label: 'Good',
+      symbol: '✓',
+      reason: `${playedSan} is a solid, playable move with minimal evaluation loss.${bestHint}`,
+    };
+  }
+  if (winLoss <= 11.0) {
+    return {
+      key: 'inaccuracy',
+      label: 'Inaccuracy',
+      symbol: '?!',
+      reason: `${playedSan} slightly weakens your position (-${Math.round(winLoss)}% win chance).${bestHint}`,
+    };
+  }
+  if (winLoss <= 21.0) {
+    return {
+      key: 'mistake',
+      label: 'Mistake',
+      symbol: '?',
+      reason: `${playedSan} gives away significant advantage (-${Math.round(winLoss)}% win chance).${bestHint}`,
+    };
+  }
+  return {
+    key: 'blunder',
+    label: 'Blunder',
+    symbol: '??',
+    reason: `${playedSan} is a critical blunder (-${Math.round(winLoss)}% win chance), dropping material or allowing a strong attack.${bestHint}`,
+  };
 }
 
 export function moveAccuracyFromWinLoss(winLoss) {
@@ -214,6 +312,10 @@ export async function runFullGameReview(parsedGame, onProgress) {
       isCapture: Boolean(move.captured),
       evalBeforeForMover,
       evalAfterForMover,
+      fenBefore: move.fenBefore,
+      fenAfter: move.fenAfter,
+      color: move.color,
+      mateAfter: after.mateIn,
     });
 
     counts[move.color][classification.key] = (counts[move.color][classification.key] || 0) + 1;

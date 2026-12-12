@@ -168,6 +168,25 @@ export class GameReviewPage {
     return arrows;
   }
 
+  getCurrentMoveBadge() {
+    if (!this.review || this.currentPly === 0) return null;
+    const m = this.review.moves[this.currentPly - 1];
+    const cls = m.classification;
+    return {
+      square: m.to,
+      symbol: cls.symbol,
+      key: cls.key,
+      label: cls.label,
+      reason: cls.reason,
+      title: `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san}`,
+    };
+  }
+
+  shouldAutoShowPopup(badge) {
+    if (!badge) return false;
+    return ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder'].includes(badge.key);
+  }
+
   updateBoardAndPanels() {
     const fen = this.parsedGame ? this.parsedGame.fens[this.currentPly] : undefined;
     const lastMove =
@@ -178,6 +197,7 @@ export class GameReviewPage {
           }
         : null;
 
+    const moveBadge = this.getCurrentMoveBadge();
     if (this.board) {
       this.board.setState({
         fen,
@@ -185,6 +205,8 @@ export class GameReviewPage {
         interactive: false,
         lastMove,
         arrows: this.getCurrentArrows(),
+        moveBadge,
+        showBadgePopup: this.shouldAutoShowPopup(moveBadge),
       });
     }
 
@@ -245,23 +267,18 @@ export class GameReviewPage {
     const m = this.review.moves[this.currentPly - 1];
     const cls = m.classification;
     const boxTone =
-      cls.key === 'best' || cls.key === 'excellent' || cls.key === 'good'
+      cls.key === 'brilliant' || cls.key === 'great' || cls.key === 'best' || cls.key === 'excellent' || cls.key === 'good'
         ? 'is-good'
         : cls.key === 'blunder' || cls.key === 'mistake'
         ? 'is-bad'
         : '';
-    const side = m.color === 'w' ? 'White' : 'Black';
-    const bestNote =
-      m.bestMoveSan && m.bestMoveSan !== m.san
-        ? ` Engine preferred <strong>${m.bestMoveSan}</strong> (${formatEval(m.evalBefore.evalCp, m.evalBefore.mateIn)}).`
-        : ' Top engine choice!';
 
     return `<div class="coach-box ${boxTone}">
       <div class="coach-title">
         <span>${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san} — ${cls.label}</span>
         <span class="badge-class cls-${cls.key}">${cls.symbol} ${formatEval(m.evalAfter.evalCp, m.evalAfter.mateIn)}</span>
       </div>
-      <p class="coach-desc">${side} lost ${Math.round(m.winLoss)}% win probability.${bestNote}</p>
+      <p class="coach-desc">${cls.reason}</p>
     </div>`;
   }
 
@@ -504,12 +521,15 @@ export class GameReviewPage {
           }
         : null;
 
+    const moveBadge = this.getCurrentMoveBadge();
     this.board = new ChessBoard(boardMount, {
       fen,
       orientation: this.orientation,
       interactive: false,
       lastMove,
       arrows: this.getCurrentArrows(),
+      moveBadge,
+      showBadgePopup: this.shouldAutoShowPopup(moveBadge),
     });
 
     this.bindEvents();
