@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js';
 import { ChessBoard } from '../components/ChessBoard.js';
-import { CURATED_PUZZLES } from '../data/puzzles.js';
+import { PUZZLE_BOXES } from '../data/puzzles.js';
 import { playChessSound } from '../utils/sound.js';
 import {
   deleteGamePuzzle,
@@ -9,10 +9,21 @@ import {
   recordPuzzleResult,
 } from '../utils/storage.js';
 
+const PIECE_NAMES = {
+  p: 'Pawn',
+  n: 'Knight',
+  b: 'Bishop',
+  r: 'Rook',
+  q: 'Queen',
+  k: 'King',
+};
+
 export class PuzzlesPage {
-  constructor(root, { initialFilter = 'all', onPuzzleCountChange } = {}) {
+  constructor(root, { initialFilter = 'box-mate', onPuzzleCountChange } = {}) {
     this.root = root;
-    this.filter = initialFilter; // 'all' | 'game' | 'curated'
+    // Map 'game' -> 'box-game', 'all' -> 'box-mate'
+    this.activeBoxId = initialFilter === 'game' ? 'box-game' : initialFilter === 'all' ? 'box-mate' : initialFilter;
+    this.difficultyFilter = 'all'; // 'all' | 'Beginner' | 'Intermediate' | 'Advanced'
     this.onPuzzleCountChange = onPuzzleCountChange;
     this.stats = getPuzzleStats();
     this.gamePuzzles = getSavedGamePuzzles();
@@ -22,12 +33,12 @@ export class PuzzlesPage {
     this.stepIndex = 0;
     this.status = 'playing'; // 'playing' | 'wrong' | 'solved' | 'revealed'
     this.feedback = '';
-    this.hintArrow = [];
+    this.hintLevel = 0;
     this.lastMove = null;
     this.hadMistakeOnCurrent = false;
     this.board = null;
 
-    const list = this.getFilteredPuzzles();
+    const list = this.getBoxPuzzles();
     if (list.length > 0) {
       this.loadPuzzle(list[0]);
     } else {
@@ -35,15 +46,35 @@ export class PuzzlesPage {
     }
   }
 
-  destroy() {
-    // cleanup if needed
+  destroy() {}
+
+  getAllBoxes() {
+    this.gamePuzzles = getSavedGamePuzzles();
+    return [
+      ...PUZZLE_BOXES,
+      {
+        id: 'box-game',
+        title: 'My Game Puzzles',
+        subtitle: 'Mistakes & missed tactics from your Chess.com reviews',
+        skillRange: 'Personal',
+        puzzles: this.gamePuzzles,
+      },
+    ];
   }
 
-  getFilteredPuzzles() {
-    const all = [...this.gamePuzzles, ...CURATED_PUZZLES];
-    if (this.filter === 'game') return this.gamePuzzles;
-    if (this.filter === 'curated') return CURATED_PUZZLES;
-    return all;
+  getActiveBox() {
+    const boxes = this.getAllBoxes();
+    return boxes.find((b) => b.id === this.activeBoxId) || boxes[0];
+  }
+
+  getBoxPuzzles() {
+    const box = this.getActiveBox();
+    const puzzles = box ? box.puzzles : [];
+    if (this.difficultyFilter === 'all') return puzzles;
+    if (this.difficultyFilter === 'Advanced') {
+      return puzzles.filter((p) => p.difficulty === 'Advanced' || p.difficulty === 'Master');
+    }
+    return puzzles.filter((p) => p.difficulty === this.difficultyFilter);
   }
 
   loadPuzzle(puzzle) {
@@ -51,8 +82,8 @@ export class PuzzlesPage {
     this.chess = new Chess(puzzle.fen);
     this.stepIndex = 0;
     this.status = 'playing';
-    this.feedback = `Find the best move for ${puzzle.turn === 'w' ? 'White' : 'Black'}.`;
-    this.hintArrow = [];
+    this.feedback = `Find the best continuation for ${puzzle.turn === 'w' ? 'White' : 'Black'}.`;
+    this.hintLevel = 0;
     this.lastMove = null;
     this.hadMistakeOnCurrent = false;
     this.render();
@@ -66,13 +97,12 @@ export class PuzzlesPage {
     const played = testChess.move({ from, to, promotion: promotion || 'q' });
     if (!played) return;
 
-    // Check if played move matches expected SAN OR achieves checkmate when expected is mate
     const isMatch = played.san === expectedSan || (testChess.isCheckmate() && expectedSan.includes('#'));
 
     if (!isMatch) {
       playChessSound('error');
       this.status = 'wrong';
-      this.feedback = `${played.san} is not the best move. Try again or use a Hint!`;
+      this.feedback = `${played.san} doesn’t quite work here. Re-evaluate the opponent’s threats and try again.`;
       if (!this.hadMistakeOnCurrent) {
         this.hadMistakeOnCurrent = true;
         this.stats = recordPuzzleResult(this.activePuzzle.id, false, this.activePuzzle.rating);
@@ -81,10 +111,9 @@ export class PuzzlesPage {
       return;
     }
 
-    // Correct move!
     this.chess.move(played);
     this.lastMove = { from: played.from, to: played.to };
-    this.hintArrow = [];
+    this.hintLevel = 0;
     this.stepIndex++;
 
     if (played.san.includes('+') || played.san.includes('#')) playChessSound('check');
@@ -93,7 +122,7 @@ export class PuzzlesPage {
 
     if (this.stepIndex >= this.activePuzzle.solution.length) {
       this.status = 'solved';
-      this.feedback = 'Puzzle solved! Great tactical vision.';
+      this.feedback = 'Puzzle solved! Clean calculation.';
       if (!this.hadMistakeOnCurrent) {
         this.stats = recordPuzzleResult(this.activePuzzle.id, true, this.activePuzzle.rating);
       }
@@ -102,9 +131,8 @@ export class PuzzlesPage {
       return;
     }
 
-    // Play opponent's reply automatically after brief pause
     this.status = 'playing';
-    this.feedback = `Good move (${played.san})! Keep going…`;
+    this.feedback = `Good move (${played.san})! Keep calculating…`;
     this.render();
 
     setTimeout(() => {
@@ -117,7 +145,7 @@ export class PuzzlesPage {
         this.stepIndex++;
         if (reply.captured) playChessSound('capture');
         else playChessSound('move');
-        this.feedback = `Opponent played ${reply.san}. Find the continuation!`;
+        this.feedback = `Opponent played ${reply.san}. What’s the follow-up?`;
         this.render();
       }
     }, 360);
@@ -129,17 +157,32 @@ export class PuzzlesPage {
     if (!expectedSan) return;
     const temp = new Chess(this.chess.fen());
     const m = temp.move(expectedSan);
-    if (m) {
-      this.hintArrow = [{ from: m.from, to: m.to, color: '#d99b38' }];
-      this.feedback = `Hint: Look at moving your piece from ${m.from.toUpperCase()} to ${m.to.toUpperCase()}.`;
-      this.render();
+    if (!m) return;
+
+    this.hintLevel = Math.min(2, this.hintLevel + 1);
+    if (this.hintLevel === 1) {
+      // Thought-provoking conceptual hint — never reveals the piece or square
+      if (expectedSan.includes('+') || expectedSan.includes('#')) {
+        this.feedback =
+          'Think: Look closely at the enemy king. Is there a forcing check that restricts all legal replies?';
+      } else if (m.captured) {
+        this.feedback =
+          'Think: Which enemy piece or defender is overloaded or vulnerable to a direct capture?';
+      } else {
+        this.feedback =
+          'Think: Look for a quiet or attacking move that creates two simultaneous threats your opponent can’t both stop.';
+      }
+    } else {
+      // Second hint: names only the piece type, never the square or arrow
+      const pName = PIECE_NAMES[m.piece] || 'piece';
+      this.feedback = `Nudge: Focus on how your ${pName} can enter the action with maximum tempo.`;
     }
+    this.render();
   }
 
   revealSolution() {
     if (!this.activePuzzle) return;
     this.status = 'revealed';
-    this.hintArrow = [];
     const temp = new Chess(this.activePuzzle.fen);
     const lines = [];
     for (const san of this.activePuzzle.solution) {
@@ -152,7 +195,7 @@ export class PuzzlesPage {
   }
 
   nextPuzzle() {
-    const list = this.getFilteredPuzzles();
+    const list = this.getBoxPuzzles();
     if (list.length === 0) return;
     const idx = list.findIndex((p) => p.id === this.activePuzzle?.id);
     const next = list[(idx + 1) % list.length];
@@ -160,8 +203,9 @@ export class PuzzlesPage {
   }
 
   render() {
-    this.gamePuzzles = getSavedGamePuzzles();
-    const list = this.getFilteredPuzzles();
+    const boxes = this.getAllBoxes();
+    const activeBox = this.getActiveBox();
+    const list = this.getBoxPuzzles();
     const solvedSet = new Set(this.stats.solvedIds || []);
 
     if (!this.activePuzzle && list.length > 0) {
@@ -175,14 +219,31 @@ export class PuzzlesPage {
     this.root.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Tactical Puzzles</h1>
-          <p class="page-subtitle">Sharpen your calculation with tactics extracted from your Chess.com games and curated motifs.</p>
+          <h1 class="page-title">Tactical Puzzle Boxes</h1>
+          <p class="page-subtitle">Train specific tactical motifs across skill levels with verified puzzles and your own Chess.com mistakes.</p>
         </div>
         <div class="stats-strip">
           <div class="stat-pill">Rating <span class="stat-val">${this.stats.rating}</span></div>
           <div class="stat-pill">Streak <span class="stat-val">${this.stats.streak}</span></div>
           <div class="stat-pill">Solved <span class="stat-val">${solvedSet.size}</span></div>
         </div>
+      </div>
+
+      <div class="box-selector-grid">
+        ${boxes
+          .map((box) => {
+            const boxSolved = box.puzzles.filter((x) => solvedSet.has(x.id)).length;
+            const isSelected = box.id === activeBox.id;
+            return `<button class="puzzle-box-card ${isSelected ? 'active' : ''}" data-box-id="${box.id}">
+              <div class="puzzle-box-top">
+                <span class="puzzle-box-title">${box.title}</span>
+                <span class="badge-class ${box.id === 'box-game' ? 'cls-inaccuracy' : 'cls-book'}">${boxSolved}/${box.puzzles.length}</span>
+              </div>
+              <div class="puzzle-box-sub">${box.subtitle}</div>
+              <div class="puzzle-box-meta">${box.skillRange}</div>
+            </button>`;
+          })
+          .join('')}
       </div>
 
       <div class="study-grid">
@@ -192,14 +253,16 @@ export class PuzzlesPage {
               <span class="player-dot ${p ? p.turn : 'w'}"></span>
               ${p ? `${p.turn === 'w' ? 'White' : 'Black'} to Move` : 'No Puzzle Selected'}
             </span>
-            <span class="player-elo">${p ? `${p.theme} • ${p.rating}` : ''}</span>
+            <span class="player-elo">${p ? `${p.difficulty} • ${p.rating}` : ''}</span>
           </div>
 
           <div class="board-mount" id="puzzle-board-mount"></div>
 
           <div class="board-toolbar">
             <div class="nav-controls">
-              <button class="btn btn-sm" id="btn-puzzle-hint" ${!p || this.status === 'solved' ? 'disabled' : ''}>Hint</button>
+              <button class="btn btn-sm" id="btn-puzzle-hint" ${!p || this.status === 'solved' || this.status === 'revealed' || this.hintLevel >= 2 ? 'disabled' : ''}>
+                ${this.hintLevel === 0 ? 'Hint' : this.hintLevel === 1 ? 'Nudge' : 'Hint Used'}
+              </button>
               <button class="btn btn-sm" id="btn-puzzle-solution" ${!p || this.status === 'solved' ? 'disabled' : ''}>Show Solution</button>
               <button class="btn btn-sm" id="btn-puzzle-retry" ${!p ? 'disabled' : ''}>Retry</button>
             </div>
@@ -229,19 +292,27 @@ export class PuzzlesPage {
 
           <div class="panel">
             <div class="panel-title">
-              <span>Puzzle Library</span>
-              <div class="segmented">
-                <button class="segmented-btn ${this.filter === 'all' ? 'active' : ''}" data-filter="all">All (${this.gamePuzzles.length + CURATED_PUZZLES.length})</button>
-                <button class="segmented-btn ${this.filter === 'game' ? 'active' : ''}" data-filter="game">My Games (${this.gamePuzzles.length})</button>
-                <button class="segmented-btn ${this.filter === 'curated' ? 'active' : ''}" data-filter="curated">Curated (${CURATED_PUZZLES.length})</button>
-              </div>
+              <span>${activeBox.title} (${list.length})</span>
+              ${
+                activeBox.id !== 'box-game'
+                  ? `<div class="segmented">
+                      <button class="segmented-btn ${this.difficultyFilter === 'all' ? 'active' : ''}" data-diff="all">All</button>
+                      <button class="segmented-btn ${this.difficultyFilter === 'Beginner' ? 'active' : ''}" data-diff="Beginner">Beginner</button>
+                      <button class="segmented-btn ${this.difficultyFilter === 'Intermediate' ? 'active' : ''}" data-diff="Intermediate">Interm.</button>
+                      <button class="segmented-btn ${this.difficultyFilter === 'Advanced' ? 'active' : ''}" data-diff="Advanced">Adv+</button>
+                    </div>`
+                  : ''
+              }
             </div>
 
             ${
               list.length === 0
                 ? `<div class="empty-state">
-                    No puzzles in <strong>My Games</strong> yet.<br/>
-                    Review a Chess.com game and click <strong>Turn Mistakes into Puzzles</strong> to populate your personal tactics deck!
+                    ${
+                      activeBox.id === 'box-game'
+                        ? 'No puzzles in <strong>My Game Puzzles</strong> yet.<br/>Review a Chess.com game and click <strong>Turn Mistakes into Puzzles</strong> to populate your personal tactics deck!'
+                        : 'No puzzles match this skill filter.'
+                    }
                   </div>`
                 : `<div class="item-list">
                     ${list
@@ -252,7 +323,7 @@ export class PuzzlesPage {
                           <div class="item-card-top">
                             <span>${isDone ? '✓ ' : ''}${item.title}</span>
                             <span style="display: flex; align-items: center; gap: 0.4rem;">
-                              <span class="badge-class ${item.source === 'game' ? 'cls-inaccuracy' : 'cls-book'}">${item.theme}</span>
+                              <span class="badge-class ${item.source === 'game' ? 'cls-inaccuracy' : 'cls-book'}">${item.difficulty}</span>
                               ${
                                 item.source === 'game'
                                   ? `<button class="btn btn-sm" data-delete-puzzle="${item.id}" title="Remove puzzle" style="padding: 0.1rem 0.4rem;">×</button>`
@@ -280,7 +351,7 @@ export class PuzzlesPage {
       orientation,
       interactive: p && (this.status === 'playing' || this.status === 'wrong') ? p.turn : false,
       lastMove: this.lastMove,
-      arrows: this.hintArrow,
+      arrows: [],
       onMove: (mv) => this.handleUserMove(mv),
     });
 
@@ -295,23 +366,31 @@ export class PuzzlesPage {
     });
     this.root.querySelector('#btn-puzzle-next')?.addEventListener('click', () => this.nextPuzzle());
 
-    this.root.querySelectorAll('[data-filter]').forEach((btn) => {
+    this.root.querySelectorAll('[data-box-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.filter = btn.dataset.filter;
-        const list = this.getFilteredPuzzles();
+        this.activeBoxId = btn.dataset.boxId;
+        this.difficultyFilter = 'all';
+        const list = this.getBoxPuzzles();
         this.activePuzzle = list[0] || null;
-        if (this.activePuzzle) {
-          this.loadPuzzle(this.activePuzzle);
-        } else {
-          this.render();
-        }
+        if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
+        else this.render();
+      });
+    });
+
+    this.root.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.difficultyFilter = btn.dataset.diff;
+        const list = this.getBoxPuzzles();
+        this.activePuzzle = list[0] || null;
+        if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
+        else this.render();
       });
     });
 
     this.root.querySelectorAll('[data-puzzle-id]').forEach((card) => {
       card.addEventListener('click', (e) => {
         if (e.target.closest('[data-delete-puzzle]')) return;
-        const found = this.getFilteredPuzzles().find((x) => x.id === card.dataset.puzzleId);
+        const found = this.getBoxPuzzles().find((x) => x.id === card.dataset.puzzleId);
         if (found) this.loadPuzzle(found);
       });
     });
@@ -324,7 +403,7 @@ export class PuzzlesPage {
         this.gamePuzzles = getSavedGamePuzzles();
         if (this.onPuzzleCountChange) this.onPuzzleCountChange();
         if (this.activePuzzle?.id === id) {
-          const list = this.getFilteredPuzzles();
+          const list = this.getBoxPuzzles();
           this.activePuzzle = list[0] || null;
           if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
           else this.render();
