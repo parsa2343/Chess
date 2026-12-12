@@ -65,6 +65,8 @@ body {
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 button,
@@ -559,6 +561,7 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -653,6 +656,8 @@ select {
 
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
@@ -664,9 +669,9 @@ select {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  padding: 0.34rem 0.75rem;
+  padding: 0.34rem 0.65rem;
   border-radius: 4px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -703,8 +708,8 @@ select {
 /* Review Summary & Move List */
 .accuracy-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.65rem;
   margin-bottom: 0.9rem;
 }
 
@@ -980,24 +985,48 @@ select {
 
 @media (max-width: 960px) {
   .study-grid {
-    grid-template-columns: 1fr;
-    gap: 0.9rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.85rem;
+  }
+  .study-grid > *,
+  .board-column,
+  .board-with-eval,
+  .panel {
+    min-width: 0;
+    max-width: 100%;
   }
   .main-wrap {
-    padding: 0.75rem 0.85rem 1.5rem;
+    padding: 0.65rem 0.65rem 1.5rem;
   }
   .topbar-inner {
-    padding: 0.55rem 0.85rem;
+    padding: 0.55rem 0.75rem;
+    gap: 0.55rem;
+  }
+  .nav-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .nav-tab {
+    flex: 1;
+    justify-content: center;
+    padding: 0.45rem 0.4rem;
+    font-size: 0.82rem;
+  }
+  .eval-bar-wrap {
+    width: 20px;
+  }
+  .board-toolbar {
+    flex-wrap: wrap;
   }
   .page-header {
     margin-bottom: 0.65rem;
   }
   .page-title {
-    font-size: 1.55rem;
+    font-size: 1.5rem;
   }
   .nav-controls .btn {
     min-height: 42px;
-    min-width: 46px;
+    min-width: 44px;
     font-size: 0.95rem;
   }
   #btn-flip,
