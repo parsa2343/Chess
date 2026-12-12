@@ -301,7 +301,6 @@ select {
 .board-mount {
   flex: 1;
   min-width: 0;
-  aspect-ratio: 1 / 1;
   overflow-anchor: none;
 }
 
@@ -1131,18 +1130,15 @@ select {
   color: #ffffff;
 }
 
-/* Floating Explanation Popup next to the Badge */
+/* Move Explanation Bar along Bottom of Board */
 .badge-popup {
-  position: absolute;
-  z-index: 12;
-  width: min(240px, 56%);
-  background: rgba(25, 27, 32, 0.96);
-  backdrop-filter: blur(8px);
+  margin-top: 0.45rem;
+  width: 100%;
+  background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: 0.55rem 0.68rem;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
-  pointer-events: auto;
+  padding: 0.55rem 0.75rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
 .badge-popup-head {

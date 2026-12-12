@@ -111,6 +111,122 @@ function materialBalanceForMover(fen, moverColor) {
   return moverColor === 'w' ? w - b : b - w;
 }
 
+const PIECE_NAMES = {
+  p: 'pawn',
+  n: 'knight',
+  b: 'bishop',
+  r: 'rook',
+  q: 'queen',
+  k: 'king',
+};
+
+const CENTER_SQUARES = ['e4', 'd4', 'e5', 'd5'];
+
+function explainMoveThemes({ fenBefore, fenAfter, playedSan, from, to, color, captured, ply }) {
+  if (!fenAfter || !to) return '';
+  const reasons = [];
+  const opp = color === 'w' ? 'b' : 'w';
+
+  if (playedSan.includes('#')) {
+    return 'Delivers checkmate to end the game.';
+  }
+  if (playedSan === 'O-O' || playedSan === 'O-O-O') {
+    reasons.push('castles the king to safety and activates the rook');
+  }
+  if (playedSan.includes('+')) {
+    reasons.push('delivers check, forcing the king to respond');
+  }
+  if (captured) {
+    reasons.push(`captures the ${PIECE_NAMES[captured] || 'piece'} on ${to}`);
+  }
+
+  try {
+    const chessAfter = new Chess(fenAfter);
+    const chessBefore = fenBefore ? new Chess(fenBefore) : null;
+    const board = chessAfter.board();
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+    // Check threats against opponent pieces from the new square `to`
+    const threatened = [];
+    const defended = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (!p) continue;
+        const sq = files[c] + ranks[r];
+        if (sq === to) continue;
+        if (p.color === opp && p.type !== 'k') {
+          const attackers = chessAfter.attackers(sq, color);
+          if (attackers.includes(to)) {
+            threatened.push({ type: p.type, sq });
+          }
+        } else if (p.color === color && p.type !== 'k') {
+          const wasAttacked = chessBefore ? chessBefore.isAttacked(sq, opp) : false;
+          const isAttackedNow = chessAfter.isAttacked(sq, opp);
+          if ((wasAttacked || isAttackedNow) && chessAfter.attackers(sq, color).includes(to)) {
+            defended.push({ type: p.type, sq });
+          }
+        }
+      }
+    }
+
+    if (threatened.length > 0) {
+      const priority = { q: 5, r: 4, b: 3, n: 2, p: 1 };
+      threatened.sort((a, b) => (priority[b.type] || 0) - (priority[a.type] || 0));
+      const top = threatened[0];
+      if (top.type !== 'p' || threatened.length === 1) {
+        reasons.push(`threatens the opponent's ${PIECE_NAMES[top.type]} on ${top.sq}`);
+      }
+    }
+
+    if (defended.length > 0) {
+      const priority = { q: 5, r: 4, b: 3, n: 2, p: 1 };
+      defended.sort((a, b) => (priority[b.type] || 0) - (priority[a.type] || 0));
+      const top = defended[0];
+      reasons.push(`defends your ${PIECE_NAMES[top.type]} on ${top.sq}`);
+    }
+
+    // Check central control
+    const controlsCenter =
+      CENTER_SQUARES.includes(to) ||
+      CENTER_SQUARES.some((cs) => chessAfter.attackers(cs, color).includes(to));
+    if (controlsCenter && reasons.length < 2) {
+      reasons.push('gains control of key central squares');
+    }
+
+    // Development in opening
+    const movedPiece = chessAfter.get(to);
+    if (
+      ply < 16 &&
+      movedPiece &&
+      (movedPiece.type === 'n' || movedPiece.type === 'b') &&
+      from &&
+      ((color === 'w' && from[1] === '1') || (color === 'b' && from[1] === '8')) &&
+      reasons.length < 2
+    ) {
+      reasons.push('develops a minor piece into active play');
+    }
+
+    // Advanced pawn push
+    if (
+      movedPiece &&
+      movedPiece.type === 'p' &&
+      ((color === 'w' && (to[1] === '6' || to[1] === '7')) ||
+        (color === 'b' && (to[1] === '3' || to[1] === '2'))) &&
+      reasons.length < 2
+    ) {
+      reasons.push('pushes an advanced pawn closer to promotion');
+    }
+  } catch {
+    // ignore
+  }
+
+  if (reasons.length === 0) return '';
+  const combined = reasons.slice(0, 2).join(' and ');
+  return combined.charAt(0).toUpperCase() + combined.slice(1) + '.';
+}
+
 // Classify move based on win% loss, tactical context, and material sacrifice
 export function classifyMove({
   winLoss,
@@ -124,11 +240,25 @@ export function classifyMove({
   fenAfter,
   color,
   mateAfter,
+  from,
+  to,
+  captured,
 }) {
   const bestHint = bestSan && bestSan !== playedSan ? ` ${bestSan} was stronger.` : '';
   const matBefore = fenBefore ? materialBalanceForMover(fenBefore, color) : 0;
   const matAfter = fenAfter ? materialBalanceForMover(fenAfter, color) : 0;
   const matDelta = matAfter - matBefore;
+  const themeNote = explainMoveThemes({
+    fenBefore,
+    fenAfter,
+    playedSan,
+    from,
+    to,
+    color,
+    captured,
+    ply,
+  });
+  const detail = themeNote ? ` ${themeNote}` : '';
 
   if (ply < 6 && winLoss < 2.5) {
     return {
@@ -170,7 +300,7 @@ export function classifyMove({
       key: 'best',
       label: 'Best',
       symbol: '★',
-      reason: `${playedSan} is the top engine choice, maintaining maximum pressure.`,
+      reason: `${playedSan} is the top engine choice.${detail || ' Maintains maximum pressure.'}`,
     };
   }
 
@@ -179,7 +309,7 @@ export function classifyMove({
       key: 'excellent',
       label: 'Excellent',
       symbol: '!',
-      reason: `${playedSan} is nearly as strong as the best move, keeping the position solid.`,
+      reason: `${playedSan} is nearly as strong as the best move.${detail || ' Keeps your position solid.'}`,
     };
   }
   if (winLoss <= 5.5) {
@@ -187,7 +317,7 @@ export function classifyMove({
       key: 'good',
       label: 'Good',
       symbol: '✓',
-      reason: `${playedSan} is a solid, playable move with minimal evaluation loss.${bestHint}`,
+      reason: `${playedSan} is a solid, playable move.${detail}${bestHint}`,
     };
   }
   if (winLoss <= 11.0) {
@@ -316,6 +446,9 @@ export async function runFullGameReview(parsedGame, onProgress) {
       fenAfter: move.fenAfter,
       color: move.color,
       mateAfter: after.mateIn,
+      from: move.from,
+      to: move.to,
+      captured: move.captured,
     });
 
     counts[move.color][classification.key] = (counts[move.color][classification.key] || 0) + 1;

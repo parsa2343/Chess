@@ -220,12 +220,7 @@ export class ChessBoard {
 
     let badgePopupHtml = '';
     if (this.moveBadge && this.showBadgePopup) {
-      const coords = this.squareToCoords(this.moveBadge.square);
-      const alignRight = coords.x > 55;
-      const alignBottom = coords.y > 62;
-      const leftPct = alignRight ? Math.max(4, coords.x - 58) : Math.min(46, coords.x + 4);
-      const topPct = alignBottom ? Math.max(4, coords.y - 32) : Math.min(68, coords.y + 4);
-      badgePopupHtml = `<div class="badge-popup" style="left: ${leftPct}%; top: ${topPct}%;">
+      badgePopupHtml = `<div class="badge-popup">
         <div class="badge-popup-head">
           <span class="badge-pill badge-${this.moveBadge.key}">${this.moveBadge.symbol} ${this.moveBadge.label}</span>
           <span class="badge-popup-move">${this.moveBadge.title || ''}</span>
@@ -258,9 +253,9 @@ export class ChessBoard {
       <div class="chessboard-frame">
         <div class="chessboard-grid">${squaresHtml}</div>
         ${this.renderArrowsSvg()}
-        ${badgePopupHtml}
         ${promoHtml}
       </div>
+      ${badgePopupHtml}
     `;
 
     this.bindEvents();
