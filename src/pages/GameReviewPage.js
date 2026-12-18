@@ -206,7 +206,11 @@ export class GameReviewPage {
     this.customAnalyzing = true;
     this.updateCustomOverlay();
     try {
-      const res = await analyzePosition(this.customChess.fen(), { maxDepth: 4, timeMs: 150 });
+      const res = await analyzePosition(this.customChess.fen(), {
+        maxDepth: 14,
+        timeMs: 180,
+        skillLevel: 20,
+      });
       if (reqId !== this.customReqId) return;
       this.customEval = res;
       this.customAnalyzing = false;
@@ -480,10 +484,11 @@ export class GameReviewPage {
       if (this.customEval?.bestMoveSan) {
         const evText = formatEval(this.customEval.evalCp, this.customEval.mateIn);
         const pvText = this.customEval.pv?.length ? this.customEval.pv.join(' ') : this.customEval.bestMoveSan;
+        const engineLabel = this.customEval.engine === 'stockfish' ? `Stockfish d${this.customEval.depth}` : `Depth ${this.customEval.depth}`;
         return `<div class="coach-box is-good">
           <div class="coach-title">
             <span>Next Best Move for ${turnName}: ${this.customEval.bestMoveSan}</span>
-            <span class="badge-class cls-best">${evText}</span>
+            <span class="badge-class cls-best">${evText} • ${engineLabel}</span>
           </div>
           <p class="coach-desc">Green arrow shows ${turnName}’s strongest reply. Line: <strong style="font-family: var(--font-mono);">${pvText}</strong></p>
         </div>`;

@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import ChessWorker from './chessWorker.js?worker';
 import { analyzePositionSync } from './searchCore.js';
+import { stockfishEngine } from './stockfishEngine.js';
 
 let worker = null;
 let workerFailed = false;
@@ -53,31 +54,56 @@ async function reviewGameFallback(fens, timePerMove, onProgress) {
   return results;
 }
 
-export async function analyzePosition(fen, options = { maxDepth: 3, timeMs: 120 }) {
-  const w = getWorker();
-  if (!w) return analyzePositionSync(fen, options);
+export async function analyzePosition(fen, options = {}) {
+  const { maxDepth = 14, timeMs = 160, skillLevel = 20 } = options;
   try {
-    return await new Promise((resolve, reject) => {
-      const id = ++msgId;
-      pending.set(id, { resolve, reject });
-      w.postMessage({ id, type: 'analyze', payload: { fen, options } });
+    return await stockfishEngine.analyze(fen, {
+      movetime: timeMs,
+      maxDepth,
+      skillLevel,
     });
   } catch {
-    return analyzePositionSync(fen, options);
+    const fallbackOpts = { maxDepth: Math.min(3, maxDepth || 3), timeMs: Math.min(120, timeMs || 120) };
+    const w = getWorker();
+    if (!w) return analyzePositionSync(fen, fallbackOpts);
+    try {
+      return await new Promise((resolve, reject) => {
+        const id = ++msgId;
+        pending.set(id, { resolve, reject });
+        w.postMessage({ id, type: 'analyze', payload: { fen, options: fallbackOpts } });
+      });
+    } catch {
+      return analyzePositionSync(fen, fallbackOpts);
+    }
   }
 }
 
-export async function reviewGamePositions(fens, timePerMove = 65, onProgress = null) {
-  const w = getWorker();
-  if (!w) return reviewGameFallback(fens, timePerMove, onProgress);
+export async function reviewGamePositions(fens, timePerMove = 90, onProgress = null) {
   try {
-    return await new Promise((resolve, reject) => {
-      const id = ++msgId;
-      pending.set(id, { resolve, reject, onProgress });
-      w.postMessage({ id, type: 'reviewGame', payload: { fens, timePerMove } });
-    });
+    stockfishEngine.newGame();
+    const results = [];
+    for (let i = 0; i < fens.length; i++) {
+      const res = await stockfishEngine.analyze(fens[i], {
+        movetime: timePerMove,
+        maxDepth: 12,
+        skillLevel: 20,
+      });
+      results.push(res);
+      if (onProgress) onProgress(i + 1, fens.length);
+    }
+    return results;
   } catch {
-    return reviewGameFallback(fens, timePerMove, onProgress);
+    const w = getWorker();
+    if (!w) return reviewGameFallback(fens, timePerMove, onProgress);
+    try {
+      return await new Promise((resolve, reject) => {
+        const id = ++msgId;
+        pending.set(id, { resolve, reject, onProgress });
+        w.postMessage({ id, type: 'reviewGame', payload: { fens, timePerMove } });
+      });
+    } catch {
+      return reviewGameFallback(fens, timePerMove, onProgress);
+    }
   }
 }
 

@@ -1,5 +1,13 @@
-const CACHE_NAME = 'athena-chess-v2';
-const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE_NAME = 'athena-chess-v3';
+const SHELL_ASSETS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './stockfish/stockfish.wasm.js',
+  './stockfish/stockfish.wasm',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

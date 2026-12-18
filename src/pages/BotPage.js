@@ -5,10 +5,10 @@ import { analyzePosition } from '../engine/analyzer.js';
 import { playChessSound } from '../utils/sound.js';
 
 const BOT_LEVELS = [
-  { id: 'beginner', label: 'Beginner (~900)', depth: 1, timeMs: 30, blunderChance: 0.25 },
-  { id: 'intermediate', label: 'Intermediate (~1300)', depth: 2, timeMs: 55, blunderChance: 0.08 },
-  { id: 'club', label: 'Club (~1650)', depth: 3, timeMs: 100, blunderChance: 0 },
-  { id: 'master', label: 'Master (~2000)', depth: 4, timeMs: 220, blunderChance: 0 },
+  { id: 'beginner', label: 'Beginner (~900)', depth: 5, timeMs: 80, skillLevel: 1 },
+  { id: 'intermediate', label: 'Intermediate (~1300)', depth: 8, timeMs: 120, skillLevel: 7 },
+  { id: 'club', label: 'Club (~1700)', depth: 11, timeMs: 180, skillLevel: 14 },
+  { id: 'master', label: 'Master (~2300+)', depth: 14, timeMs: 280, skillLevel: 20 },
 ];
 
 export class BotPage {
@@ -108,17 +108,14 @@ export class BotPage {
     } else {
       const level = BOT_LEVELS.find((l) => l.id === this.botLevelId) || BOT_LEVELS[1];
       const legal = this.chess.moves();
-      if (level.blunderChance > 0 && Math.random() < level.blunderChance && legal.length > 1) {
-        chosenSan = legal[Math.floor(Math.random() * legal.length)];
-        this.bookStatus = 'Bot played dynamically';
-      } else {
-        const res = await analyzePosition(this.chess.fen(), {
-          maxDepth: level.depth,
-          timeMs: level.timeMs,
-        });
-        chosenSan = res.bestMoveSan || legal[0];
-        this.bookStatus = this.getSelectedVariation() ? 'Out of book — Engine play' : 'Engine play';
-      }
+      const res = await analyzePosition(this.chess.fen(), {
+        maxDepth: level.depth,
+        timeMs: level.timeMs,
+        skillLevel: level.skillLevel,
+      });
+      chosenSan = res.bestMoveSan || legal[0];
+      const tag = res.engine === 'stockfish' ? `Stockfish d${res.depth}` : 'Engine';
+      this.bookStatus = this.getSelectedVariation() ? `Out of book — ${tag}` : tag;
     }
 
     const moved = this.chess.move(chosenSan);
