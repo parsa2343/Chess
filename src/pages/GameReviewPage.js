@@ -19,15 +19,15 @@ import {
 } from '../utils/storage.js';
 
 export class GameReviewPage {
-  constructor(root, { onNavigateToPuzzles, onPuzzleCountChange }) {
+  constructor(root, { initialPgn = null, onNavigateToPuzzles, onPuzzleCountChange } = {}) {
     this.root = root;
     this.onNavigateToPuzzles = onNavigateToPuzzles;
     this.onPuzzleCountChange = onPuzzleCountChange;
 
     const prefs = getPrefs();
     this.defaultUsername = prefs.defaultChessComUser || '';
-    this.importMode = this.defaultUsername ? 'username' : 'pgn'; // 'pgn' | 'username'
-    this.pgnInput = SAMPLE_GAMES[0].pgn;
+    this.importMode = initialPgn ? 'pgn' : this.defaultUsername ? 'username' : 'pgn'; // 'pgn' | 'username'
+    this.pgnInput = initialPgn || SAMPLE_GAMES[0].pgn;
     this.usernameInput = this.defaultUsername;
     this.fetchedGames = [];
     this.analyzedGames = getAnalyzedGames();
@@ -48,7 +48,7 @@ export class GameReviewPage {
     this.handleKeyDown = this.handleKeyDown.bind(this);
     window.addEventListener('keydown', this.handleKeyDown);
 
-    // Load default sample game immediately so the board isn't empty
+    // Load default or passed PGN immediately so the board isn't empty
     try {
       this.parsedGame = parsePgnGame(this.pgnInput);
     } catch {
@@ -57,7 +57,9 @@ export class GameReviewPage {
 
     this.render();
 
-    if (this.defaultUsername) {
+    if (initialPgn) {
+      this.startReview(initialPgn);
+    } else if (this.defaultUsername) {
       this.handleFetchUsername({ silent: true });
     }
   }

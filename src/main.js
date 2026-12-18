@@ -2,6 +2,7 @@ import './style.css';
 import { GameReviewPage } from './pages/GameReviewPage.js';
 import { PuzzlesPage } from './pages/PuzzlesPage.js';
 import { OpeningsPage } from './pages/OpeningsPage.js';
+import { BotPage } from './pages/BotPage.js';
 import { CURATED_PUZZLES } from './data/puzzles.js';
 import { getPrefs, getSavedGamePuzzles, savePrefs } from './utils/storage.js';
 import { isMuted, setMuted } from './utils/sound.js';
@@ -12,7 +13,7 @@ const prefs = getPrefs();
 document.documentElement.setAttribute('data-board-theme', prefs.boardTheme || 'walnut');
 setMuted(Boolean(prefs.muted));
 
-let activeTab = 'review'; // 'review' | 'puzzles' | 'openings'
+let activeTab = 'review'; // 'review' | 'puzzles' | 'openings' | 'bot'
 let activePage = null;
 
 function renderShell() {
@@ -30,13 +31,16 @@ function renderShell() {
 
           <nav class="nav-tabs" aria-label="Primary Navigation">
             <button class="nav-tab ${activeTab === 'review' ? 'active' : ''}" data-tab="review">
-              Game Review
+              Review
             </button>
             <button class="nav-tab ${activeTab === 'puzzles' ? 'active' : ''}" data-tab="puzzles">
               Puzzles <span class="nav-badge" id="nav-puzzle-count">${totalPuzzles}</span>
             </button>
             <button class="nav-tab ${activeTab === 'openings' ? 'active' : ''}" data-tab="openings">
               Openings
+            </button>
+            <button class="nav-tab ${activeTab === 'bot' ? 'active' : ''}" data-tab="bot">
+              Play Bot
             </button>
           </nav>
 
@@ -120,6 +124,7 @@ function mountPage(options = {}) {
 
   if (activeTab === 'review') {
     activePage = new GameReviewPage(pageRoot, {
+      initialPgn: options.initialPgn || null,
       onNavigateToPuzzles: (filter = 'game') => {
         switchTab('puzzles', { initialFilter: filter });
       },
@@ -127,11 +132,23 @@ function mountPage(options = {}) {
     });
   } else if (activeTab === 'puzzles') {
     activePage = new PuzzlesPage(pageRoot, {
-      initialFilter: options.initialFilter || 'all',
+      initialFilter: options.initialFilter || 'path',
       onPuzzleCountChange: updatePuzzleBadge,
     });
   } else if (activeTab === 'openings') {
-    activePage = new OpeningsPage(pageRoot);
+    activePage = new OpeningsPage(pageRoot, {
+      onPracticeVsBot: (openingId, variationId) => {
+        switchTab('bot', { initialOpeningId: openingId, initialVariationId: variationId });
+      },
+    });
+  } else if (activeTab === 'bot') {
+    activePage = new BotPage(pageRoot, {
+      initialOpeningId: options.initialOpeningId || 'any',
+      initialVariationId: options.initialVariationId || '',
+      onSendToReview: (pgn) => {
+        switchTab('review', { initialPgn: pgn });
+      },
+    });
   }
 }
 

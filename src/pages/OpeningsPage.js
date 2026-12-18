@@ -5,8 +5,9 @@ import { playChessSound } from '../utils/sound.js';
 import { getOpeningProgress, markVariationMastered } from '../utils/storage.js';
 
 export class OpeningsPage {
-  constructor(root) {
+  constructor(root, { onPracticeVsBot } = {}) {
     this.root = root;
+    this.onPracticeVsBot = onPracticeVsBot;
     this.sideFilter = 'all'; // 'all' | 'w' | 'b'
     this.selectedOpening = OPENINGS[0];
     this.selectedVariation = OPENINGS[0].variations[0];
@@ -231,7 +232,14 @@ export class OpeningsPage {
           <div class="panel">
             <div class="panel-title">
               <span>${this.selectedOpening.name}</span>
-              <span class="badge-class cls-book">${this.selectedOpening.side === 'w' ? 'White Repertoire' : 'Black Repertoire'}</span>
+              <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
+                ${
+                  this.selectedOpening.universal
+                    ? `<span class="badge-class cls-inaccuracy">★ ${this.selectedOpening.universalLabel}</span>`
+                    : `<span class="badge-class cls-book">${this.selectedOpening.side === 'w' ? 'White Repertoire' : 'Black Repertoire'}</span>`
+                }
+                <button class="btn btn-sm btn-primary" id="op-play-bot">Practice vs Bot →</button>
+              </div>
             </div>
             <p style="font-size: 0.84rem; color: var(--text-secondary); margin: 0 0 0.85rem;">${this.selectedOpening.description}</p>
 
@@ -294,10 +302,10 @@ export class OpeningsPage {
                   (op) => `
                 <button class="item-card ${op.id === this.selectedOpening.id ? 'active' : ''}" data-opening-id="${op.id}">
                   <div class="item-card-top">
-                    <span>${op.name}</span>
-                    <span class="badge-class cls-book">${op.variations.length} variations</span>
+                    <span>${op.universal ? '★ ' : ''}${op.name}</span>
+                    <span class="badge-class ${op.universal ? 'cls-inaccuracy' : 'cls-book'}">${op.variations.length} variations</span>
                   </div>
-                  <div class="item-card-sub">${op.eco} • ${op.tagline}</div>
+                  <div class="item-card-sub">${op.universal ? `${op.universalLabel} • ` : `${op.eco} • `}${op.tagline}</div>
                 </button>`
                 )
                 .join('')}
@@ -334,6 +342,11 @@ export class OpeningsPage {
     this.root.querySelector('#op-flip')?.addEventListener('click', () => {
       this.orientation = this.orientation === 'w' ? 'b' : 'w';
       this.render();
+    });
+    this.root.querySelector('#op-play-bot')?.addEventListener('click', () => {
+      if (this.onPracticeVsBot) {
+        this.onPracticeVsBot(this.selectedOpening.id, this.selectedVariation.id);
+      }
     });
 
     this.root.querySelectorAll('[data-op-mode]').forEach((btn) => {

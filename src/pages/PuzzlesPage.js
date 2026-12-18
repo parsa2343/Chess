@@ -18,32 +18,59 @@ const PIECE_NAMES = {
   k: 'King',
 };
 
+const COACH_QUOTES = [
+  'Never skip Puzzle day! Every step mixes a new tactical motif.',
+  'Look for checks, captures, and threats before making your move.',
+  'Consistency builds pattern recognition—keep that streak alive!',
+  'Calculate one move deeper than your opponent expects.',
+];
+
+// Interleave boxes round-robin so every puzzle on the Path varies in theme
+function buildVariedPath() {
+  const path = [];
+  const maxLen = Math.max(...PUZZLE_BOXES.map((b) => b.puzzles.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const box of PUZZLE_BOXES) {
+      if (box.puzzles[i]) {
+        path.push(box.puzzles[i]);
+      }
+    }
+  }
+  return path;
+}
+
+const VARIED_PATH = buildVariedPath();
+
 export class PuzzlesPage {
-  constructor(root, { initialFilter = 'box-mate', onPuzzleCountChange } = {}) {
+  constructor(root, { initialFilter = 'path', onPuzzleCountChange } = {}) {
     this.root = root;
-    // Map 'game' -> 'box-game', 'all' -> 'box-mate'
-    this.activeBoxId = initialFilter === 'game' ? 'box-game' : initialFilter === 'all' ? 'box-mate' : initialFilter;
-    this.difficultyFilter = 'all'; // 'all' | 'Beginner' | 'Intermediate' | 'Advanced'
     this.onPuzzleCountChange = onPuzzleCountChange;
     this.stats = getPuzzleStats();
     this.gamePuzzles = getSavedGamePuzzles();
 
+    // 'path' (Chess.com-style trail) | 'boxes' (30-puzzle themed boxes) | 'solve' (active board)
+    if (initialFilter === 'game') {
+      this.viewMode = 'boxes';
+      this.activeBoxId = 'box-game';
+      this.sourceMode = 'boxes';
+    } else {
+      this.viewMode = 'path';
+      this.activeBoxId = 'box-mate';
+      this.sourceMode = 'path';
+    }
+
+    this.difficultyFilter = 'all';
     this.activePuzzle = null;
     this.chess = new Chess();
     this.stepIndex = 0;
-    this.status = 'playing'; // 'playing' | 'wrong' | 'solved' | 'revealed'
+    this.status = 'playing';
     this.feedback = '';
     this.hintLevel = 0;
     this.lastMove = null;
     this.hadMistakeOnCurrent = false;
     this.board = null;
 
-    const list = this.getBoxPuzzles();
-    if (list.length > 0) {
-      this.loadPuzzle(list[0]);
-    } else {
-      this.render();
-    }
+    this.render();
   }
 
   destroy() {}
@@ -77,7 +104,15 @@ export class PuzzlesPage {
     return puzzles.filter((p) => p.difficulty === this.difficultyFilter);
   }
 
-  loadPuzzle(puzzle) {
+  getNextPathIndex() {
+    const solvedSet = new Set(this.stats.solvedIds || []);
+    const idx = VARIED_PATH.findIndex((p) => !solvedSet.has(p.id));
+    return idx === -1 ? 0 : idx;
+  }
+
+  loadPuzzle(puzzle, fromSource = this.sourceMode) {
+    this.sourceMode = fromSource;
+    this.viewMode = 'solve';
     this.activePuzzle = puzzle;
     this.chess = new Chess(puzzle.fen);
     this.stepIndex = 0;
@@ -161,7 +196,6 @@ export class PuzzlesPage {
 
     this.hintLevel = Math.min(2, this.hintLevel + 1);
     if (this.hintLevel === 1) {
-      // Thought-provoking conceptual hint — never reveals the piece or square
       if (expectedSan.includes('+') || expectedSan.includes('#')) {
         this.feedback =
           'Think: Look closely at the enemy king. Is there a forcing check that restricts all legal replies?';
@@ -173,7 +207,6 @@ export class PuzzlesPage {
           'Think: Look for a quiet or attacking move that creates two simultaneous threats your opponent can’t both stop.';
       }
     } else {
-      // Second hint: names only the piece type, never the square or arrow
       const pName = PIECE_NAMES[m.piece] || 'piece';
       this.feedback = `Nudge: Focus on how your ${pName} can enter the action with maximum tempo.`;
     }
@@ -195,37 +228,118 @@ export class PuzzlesPage {
   }
 
   nextPuzzle() {
-    const list = this.getBoxPuzzles();
+    const list = this.sourceMode === 'path' ? VARIED_PATH : this.getBoxPuzzles();
     if (list.length === 0) return;
     const idx = list.findIndex((p) => p.id === this.activePuzzle?.id);
     const next = list[(idx + 1) % list.length];
-    this.loadPuzzle(next);
+    this.loadPuzzle(next, this.sourceMode);
   }
 
-  render() {
+  renderPathView() {
+    const solvedSet = new Set(this.stats.solvedIds || []);
+    const currentIdx = this.getNextPathIndex();
+    const level = Math.floor(solvedSet.size / 10) + 1;
+    const levelProgress = (solvedSet.size % 10) * 10;
+    const quote = COACH_QUOTES[solvedSet.size % COACH_QUOTES.length];
+
+    // Show a window of 12 tiles around currentIdx
+    const start = Math.max(0, currentIdx - 3);
+    const end = Math.min(VARIED_PATH.length, start + 12);
+    const visibleTiles = VARIED_PATH.slice(start, end);
+
+    this.root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Puzzles</h1>
+          <p class="page-subtitle">Follow the Puzzle Path—each step mixes a fresh tactical theme, or switch to themed Puzzle Boxes.</p>
+        </div>
+        <div class="stats-strip">
+          <div class="stat-pill">Level <span class="stat-val">${level}</span></div>
+          <div class="stat-pill">Rating <span class="stat-val">${this.stats.rating}</span></div>
+          <div class="stat-pill">Streak <span class="stat-val">🔥 ${this.stats.streak}</span></div>
+        </div>
+      </div>
+
+      <div class="puzzle-path-card">
+        <div class="path-coach-row">
+          <div class="path-coach-avatar" aria-hidden="true">♛</div>
+          <div class="path-coach-bubble">${quote}</div>
+        </div>
+
+        <div class="path-trail" aria-label="Puzzle Progression Path">
+          ${visibleTiles
+            .map((p, offset) => {
+              const globalIdx = start + offset;
+              const isSolved = solvedSet.has(p.id);
+              const isCurrent = globalIdx === currentIdx;
+              const zigClass = offset % 2 === 1 ? 'zig-right' : 'zig-left';
+              return `
+                <button class="path-node ${isSolved ? 'is-solved' : ''} ${isCurrent ? 'is-current' : ''} ${zigClass}" data-path-idx="${globalIdx}" title="${p.theme} (${p.difficulty} • ${p.rating})">
+                  ${isCurrent ? '<span class="path-pawn-marker">♟</span>' : ''}
+                  <span class="path-node-num">${isSolved ? '✓' : globalIdx + 1}</span>
+                  <span class="path-node-theme">${p.theme}</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+
+        <div class="path-footer">
+          <div class="path-level-bar">
+            <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.3rem;">
+              <span>Level ${level} Progress</span>
+              <span style="font-family: var(--font-mono); color: var(--accent-amber);">${solvedSet.size} / ${VARIED_PATH.length} solved</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width: ${levelProgress}%;"></div>
+            </div>
+          </div>
+
+          <div class="path-actions">
+            <button class="btn" id="btn-open-boxes" title="Browse Puzzle Boxes &amp; My Game Puzzles">☰ Boxes</button>
+            <button class="btn btn-primary path-solve-btn" id="btn-solve-next-path">
+              Solve Puzzles (Step #${currentIdx + 1})
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-solve-next-path')?.addEventListener('click', () => {
+      this.loadPuzzle(VARIED_PATH[currentIdx], 'path');
+    });
+
+    this.root.querySelector('#btn-open-boxes')?.addEventListener('click', () => {
+      this.viewMode = 'boxes';
+      this.render();
+    });
+
+    this.root.querySelectorAll('[data-path-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.pathIdx);
+        if (VARIED_PATH[idx]) this.loadPuzzle(VARIED_PATH[idx], 'path');
+      });
+    });
+  }
+
+  renderBoxesView() {
     const boxes = this.getAllBoxes();
     const activeBox = this.getActiveBox();
     const list = this.getBoxPuzzles();
     const solvedSet = new Set(this.stats.solvedIds || []);
 
-    if (!this.activePuzzle && list.length > 0) {
-      this.activePuzzle = list[0];
-      this.chess = new Chess(this.activePuzzle.fen);
-    }
-
-    const p = this.activePuzzle;
-    const orientation = p ? p.turn : 'w';
-
     this.root.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Tactical Puzzle Boxes</h1>
-          <p class="page-subtitle">Train specific tactical motifs across skill levels with verified puzzles and your own Chess.com mistakes.</p>
+          <h1 class="page-title">Puzzle Boxes</h1>
+          <p class="page-subtitle">30 verified puzzles per motif across skill levels, plus your personal Chess.com game mistakes.</p>
         </div>
-        <div class="stats-strip">
-          <div class="stat-pill">Rating <span class="stat-val">${this.stats.rating}</span></div>
-          <div class="stat-pill">Streak <span class="stat-val">${this.stats.streak}</span></div>
-          <div class="stat-pill">Solved <span class="stat-val">${solvedSet.size}</span></div>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <button class="btn btn-sm" id="btn-back-path">← Puzzle Path</button>
+          <div class="stats-strip">
+            <div class="stat-pill">Rating <span class="stat-val">${this.stats.rating}</span></div>
+            <div class="stat-pill">Streak <span class="stat-val">🔥 ${this.stats.streak}</span></div>
+          </div>
         </div>
       </div>
 
@@ -246,12 +360,125 @@ export class PuzzlesPage {
           .join('')}
       </div>
 
+      <div class="panel">
+        <div class="panel-title">
+          <span>${activeBox.title} (${list.length})</span>
+          ${
+            activeBox.id !== 'box-game'
+              ? `<div class="segmented">
+                  <button class="segmented-btn ${this.difficultyFilter === 'all' ? 'active' : ''}" data-diff="all">All</button>
+                  <button class="segmented-btn ${this.difficultyFilter === 'Beginner' ? 'active' : ''}" data-diff="Beginner">Beginner</button>
+                  <button class="segmented-btn ${this.difficultyFilter === 'Intermediate' ? 'active' : ''}" data-diff="Intermediate">Interm.</button>
+                  <button class="segmented-btn ${this.difficultyFilter === 'Advanced' ? 'active' : ''}" data-diff="Advanced">Adv+</button>
+                </div>`
+              : ''
+          }
+        </div>
+
+        ${
+          list.length === 0
+            ? `<div class="empty-state">
+                ${
+                  activeBox.id === 'box-game'
+                    ? 'No puzzles in <strong>My Game Puzzles</strong> yet.<br/>Review a Chess.com game and click <strong>Turn Mistakes into Puzzles</strong> to populate your personal tactics deck!'
+                    : 'No puzzles match this skill filter.'
+                }
+              </div>`
+            : `<div class="item-list" style="max-height: 420px;">
+                ${list
+                  .map((item) => {
+                    const isDone = solvedSet.has(item.id);
+                    return `<div class="item-card" data-puzzle-id="${item.id}">
+                      <div class="item-card-top">
+                        <span>${isDone ? '✓ ' : ''}${item.title}</span>
+                        <span style="display: flex; align-items: center; gap: 0.4rem;">
+                          <span class="badge-class ${item.source === 'game' ? 'cls-inaccuracy' : 'cls-book'}">${item.difficulty}</span>
+                          ${
+                            item.source === 'game'
+                              ? `<button class="btn btn-sm" data-delete-puzzle="${item.id}" title="Remove puzzle" style="padding: 0.1rem 0.4rem;">×</button>`
+                              : ''
+                          }
+                        </span>
+                      </div>
+                      <div class="item-card-sub">
+                        ${item.turn === 'w' ? 'White' : 'Black'} to move • Rating ${item.rating}
+                        ${item.playedMoveSan ? ` • Played: ${item.playedMoveSan}` : ''}
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </div>
+    `;
+
+    this.root.querySelector('#btn-back-path')?.addEventListener('click', () => {
+      this.viewMode = 'path';
+      this.render();
+    });
+
+    this.root.querySelectorAll('[data-box-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeBoxId = btn.dataset.boxId;
+        this.difficultyFilter = 'all';
+        this.render();
+      });
+    });
+
+    this.root.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.difficultyFilter = btn.dataset.diff;
+        this.render();
+      });
+    });
+
+    this.root.querySelectorAll('[data-puzzle-id]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-delete-puzzle]')) return;
+        const found = this.getBoxPuzzles().find((x) => x.id === card.dataset.puzzleId);
+        if (found) this.loadPuzzle(found, 'boxes');
+      });
+    });
+
+    this.root.querySelectorAll('[data-delete-puzzle]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteGamePuzzle(btn.dataset.deletePuzzle);
+        if (this.onPuzzleCountChange) this.onPuzzleCountChange();
+        this.render();
+      });
+    });
+  }
+
+  renderSolveView() {
+    const solvedSet = new Set(this.stats.solvedIds || []);
+    const p = this.activePuzzle;
+    const orientation = p ? p.turn : 'w';
+    const list = this.sourceMode === 'path' ? VARIED_PATH : this.getBoxPuzzles();
+    const pathPos = this.sourceMode === 'path' ? VARIED_PATH.findIndex((x) => x.id === p?.id) + 1 : null;
+
+    this.root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">${pathPos ? `Puzzle Path #${pathPos}` : p?.title || 'Puzzle'}</h1>
+          <p class="page-subtitle">${p ? `${p.theme} • ${p.difficulty} (${p.rating})` : ''}</p>
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+          <button class="btn btn-sm" id="btn-exit-solve">← ${this.sourceMode === 'path' ? 'Back to Path' : 'Back to Boxes'}</button>
+          <div class="stats-strip">
+            <div class="stat-pill">Rating <span class="stat-val">${this.stats.rating}</span></div>
+            <div class="stat-pill">Streak <span class="stat-val">🔥 ${this.stats.streak}</span></div>
+            <div class="stat-pill">Solved <span class="stat-val">${solvedSet.size}</span></div>
+          </div>
+        </div>
+      </div>
+
       <div class="study-grid">
         <div class="board-column">
           <div class="player-strip">
             <span class="player-name">
               <span class="player-dot ${p ? p.turn : 'w'}"></span>
-              ${p ? `${p.turn === 'w' ? 'White' : 'Black'} to Move` : 'No Puzzle Selected'}
+              ${p ? `${p.turn === 'w' ? 'White' : 'Black'} to Move` : ''}
             </span>
             <span class="player-elo">${p ? `${p.difficulty} • ${p.rating}` : ''}</span>
           </div>
@@ -289,58 +516,6 @@ export class PuzzlesPage {
                 </div>`
               : ''
           }
-
-          <div class="panel">
-            <div class="panel-title">
-              <span>${activeBox.title} (${list.length})</span>
-              ${
-                activeBox.id !== 'box-game'
-                  ? `<div class="segmented">
-                      <button class="segmented-btn ${this.difficultyFilter === 'all' ? 'active' : ''}" data-diff="all">All</button>
-                      <button class="segmented-btn ${this.difficultyFilter === 'Beginner' ? 'active' : ''}" data-diff="Beginner">Beginner</button>
-                      <button class="segmented-btn ${this.difficultyFilter === 'Intermediate' ? 'active' : ''}" data-diff="Intermediate">Interm.</button>
-                      <button class="segmented-btn ${this.difficultyFilter === 'Advanced' ? 'active' : ''}" data-diff="Advanced">Adv+</button>
-                    </div>`
-                  : ''
-              }
-            </div>
-
-            ${
-              list.length === 0
-                ? `<div class="empty-state">
-                    ${
-                      activeBox.id === 'box-game'
-                        ? 'No puzzles in <strong>My Game Puzzles</strong> yet.<br/>Review a Chess.com game and click <strong>Turn Mistakes into Puzzles</strong> to populate your personal tactics deck!'
-                        : 'No puzzles match this skill filter.'
-                    }
-                  </div>`
-                : `<div class="item-list">
-                    ${list
-                      .map((item) => {
-                        const isActive = p && p.id === item.id;
-                        const isDone = solvedSet.has(item.id);
-                        return `<div class="item-card ${isActive ? 'active' : ''}" data-puzzle-id="${item.id}">
-                          <div class="item-card-top">
-                            <span>${isDone ? '✓ ' : ''}${item.title}</span>
-                            <span style="display: flex; align-items: center; gap: 0.4rem;">
-                              <span class="badge-class ${item.source === 'game' ? 'cls-inaccuracy' : 'cls-book'}">${item.difficulty}</span>
-                              ${
-                                item.source === 'game'
-                                  ? `<button class="btn btn-sm" data-delete-puzzle="${item.id}" title="Remove puzzle" style="padding: 0.1rem 0.4rem;">×</button>`
-                                  : ''
-                              }
-                            </span>
-                          </div>
-                          <div class="item-card-sub">
-                            ${item.turn === 'w' ? 'White' : 'Black'} to move • Rating ${item.rating}
-                            ${item.playedMoveSan ? ` • Played: ${item.playedMoveSan}` : ''}
-                          </div>
-                        </div>`;
-                      })
-                      .join('')}
-                  </div>`
-            }
-          </div>
         </div>
       </div>
     `;
@@ -355,62 +530,25 @@ export class PuzzlesPage {
       onMove: (mv) => this.handleUserMove(mv),
     });
 
-    this.bindEvents();
-  }
-
-  bindEvents() {
+    this.root.querySelector('#btn-exit-solve')?.addEventListener('click', () => {
+      this.viewMode = this.sourceMode;
+      this.render();
+    });
     this.root.querySelector('#btn-puzzle-hint')?.addEventListener('click', () => this.showHint());
     this.root.querySelector('#btn-puzzle-solution')?.addEventListener('click', () => this.revealSolution());
     this.root.querySelector('#btn-puzzle-retry')?.addEventListener('click', () => {
-      if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
+      if (this.activePuzzle) this.loadPuzzle(this.activePuzzle, this.sourceMode);
     });
     this.root.querySelector('#btn-puzzle-next')?.addEventListener('click', () => this.nextPuzzle());
+  }
 
-    this.root.querySelectorAll('[data-box-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.activeBoxId = btn.dataset.boxId;
-        this.difficultyFilter = 'all';
-        const list = this.getBoxPuzzles();
-        this.activePuzzle = list[0] || null;
-        if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
-        else this.render();
-      });
-    });
-
-    this.root.querySelectorAll('[data-diff]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.difficultyFilter = btn.dataset.diff;
-        const list = this.getBoxPuzzles();
-        this.activePuzzle = list[0] || null;
-        if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
-        else this.render();
-      });
-    });
-
-    this.root.querySelectorAll('[data-puzzle-id]').forEach((card) => {
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('[data-delete-puzzle]')) return;
-        const found = this.getBoxPuzzles().find((x) => x.id === card.dataset.puzzleId);
-        if (found) this.loadPuzzle(found);
-      });
-    });
-
-    this.root.querySelectorAll('[data-delete-puzzle]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.deletePuzzle;
-        deleteGamePuzzle(id);
-        this.gamePuzzles = getSavedGamePuzzles();
-        if (this.onPuzzleCountChange) this.onPuzzleCountChange();
-        if (this.activePuzzle?.id === id) {
-          const list = this.getBoxPuzzles();
-          this.activePuzzle = list[0] || null;
-          if (this.activePuzzle) this.loadPuzzle(this.activePuzzle);
-          else this.render();
-        } else {
-          this.render();
-        }
-      });
-    });
+  render() {
+    if (this.viewMode === 'path') {
+      this.renderPathView();
+    } else if (this.viewMode === 'boxes') {
+      this.renderBoxesView();
+    } else {
+      this.renderSolveView();
+    }
   }
 }

@@ -1250,3 +1250,163 @@ select {
     gap: 0.5rem;
   }
 }
+
+/* Chess.com-style Puzzle Path */
+.puzzle-path-card {
+  background: linear-gradient(180deg, #1b1e24 0%, #15171c 100%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.path-coach-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.path-coach-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 2px solid var(--accent-amber);
+  display: grid;
+  place-items: center;
+  font-size: 1.45rem;
+  color: var(--accent-amber);
+  flex-shrink: 0;
+}
+
+.path-coach-bubble {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 1rem;
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  position: relative;
+}
+
+.path-trail {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.path-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 195px;
+  padding: 0.58rem 0.95rem;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 2px solid var(--border-strong);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+.path-node.zig-left {
+  transform: translateX(-26px);
+}
+
+.path-node.zig-right {
+  transform: translateX(26px);
+}
+
+.path-node:hover {
+  border-color: var(--accent-amber);
+}
+
+.path-node.is-solved {
+  background: rgba(76, 175, 125, 0.18);
+  border-color: var(--accent-green);
+  color: #a6e9c4;
+}
+
+.path-node.is-current {
+  background: rgba(217, 155, 56, 0.18);
+  border-color: var(--accent-amber);
+  box-shadow: 0 4px 0 rgba(217, 155, 56, 0.25);
+}
+
+.path-pawn-marker {
+  position: absolute;
+  left: -34px;
+  font-size: 1.5rem;
+  color: var(--accent-green);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+
+.path-node-num {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.92rem;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.path-node-theme {
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.path-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.path-level-bar {
+  flex: 1;
+  min-width: 180px;
+}
+
+.path-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.path-solve-btn {
+  padding: 0.65rem 1.35rem;
+  font-size: 0.95rem;
+}
+
+@media (max-width: 600px) {
+  .path-node.zig-left {
+    transform: translateX(-14px);
+  }
+  .path-node.zig-right {
+    transform: translateX(14px);
+  }
+  .path-actions {
+    width: 100%;
+  }
+  .path-solve-btn {
+    flex: 1;
+  }
+}
