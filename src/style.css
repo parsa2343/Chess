@@ -1251,123 +1251,191 @@ select {
   }
 }
 
-/* Chess.com-style Puzzle Path */
+/* Chess.com-style 3D Puzzle Path */
 .puzzle-path-card {
-  background: linear-gradient(180deg, #1b1e24 0%, #15171c 100%);
+  position: relative;
+  overflow: hidden;
+  background-color: #161c1f;
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(76, 175, 125, 0.14) 0%, rgba(18, 21, 25, 0.85) 72%),
+    repeating-conic-gradient(from 45deg, rgba(255, 255, 255, 0.03) 0% 25%, transparent 0% 50%);
+  background-size: 100% 100%, 56px 56px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   padding: 1.25rem;
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1.1rem;
 }
 
 .path-coach-row {
   display: flex;
   align-items: center;
   gap: 0.85rem;
+  position: relative;
+  z-index: 2;
 }
 
 .path-coach-avatar {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: var(--bg-elevated);
+  background: linear-gradient(145deg, #2a2f38, #181b20);
   border: 2px solid var(--accent-amber);
   display: grid;
   place-items: center;
   font-size: 1.45rem;
   color: var(--accent-amber);
   flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .path-coach-bubble {
-  background: var(--bg-elevated);
+  background: rgba(30, 34, 41, 0.94);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   padding: 0.7rem 1rem;
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   font-weight: 500;
   color: var(--text-primary);
-  position: relative;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
 .path-trail {
   display: flex;
   flex-direction: column-reverse;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.6rem 0;
-  max-height: 420px;
+  gap: 1.05rem;
+  padding: 2.2rem 0 1.2rem;
+  max-height: 430px;
   overflow-y: auto;
+  overflow-x: hidden;
+  perspective: 700px;
 }
 
 .path-node {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-width: 195px;
-  padding: 0.58rem 0.95rem;
-  border-radius: 12px;
-  background: var(--bg-elevated);
-  border: 2px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 66px;
+  padding: 0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #2f343f 0%, #232730 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: var(--text-primary);
   cursor: pointer;
-  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+  transform-style: preserve-3d;
+  box-shadow:
+    0 8px 0 #12151a,
+    0 14px 22px rgba(0, 0, 0, 0.55),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
 }
 
 .path-node.zig-left {
-  transform: translateX(-26px);
+  transform: translateX(-34px) rotateX(16deg);
 }
 
 .path-node.zig-right {
-  transform: translateX(26px);
+  transform: translateX(34px) rotateX(16deg);
 }
 
 .path-node:hover {
-  border-color: var(--accent-amber);
+  filter: brightness(1.1);
+}
+
+.path-node.zig-left:active {
+  transform: translateX(-34px) translateY(4px) rotateX(16deg);
+  box-shadow: 0 4px 0 #12151a, 0 8px 14px rgba(0, 0, 0, 0.5);
+}
+
+.path-node.zig-right:active {
+  transform: translateX(34px) translateY(4px) rotateX(16deg);
+  box-shadow: 0 4px 0 #12151a, 0 8px 14px rgba(0, 0, 0, 0.5);
 }
 
 .path-node.is-solved {
-  background: rgba(76, 175, 125, 0.18);
-  border-color: var(--accent-green);
-  color: #a6e9c4;
+  background: linear-gradient(180deg, #5cc68e 0%, #3b9866 100%);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  box-shadow:
+    0 8px 0 #235c3e,
+    0 14px 22px rgba(0, 0, 0, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 
 .path-node.is-current {
-  background: rgba(217, 155, 56, 0.18);
-  border-color: var(--accent-amber);
-  box-shadow: 0 4px 0 rgba(217, 155, 56, 0.25);
-}
-
-.path-pawn-marker {
-  position: absolute;
-  left: -34px;
-  font-size: 1.5rem;
-  color: var(--accent-green);
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+  background: linear-gradient(180deg, #f3e8d2 0%, #d8c298 100%);
+  border-color: #fff6e5;
+  color: #201c16;
+  box-shadow:
+    0 8px 0 #8a734b,
+    0 16px 26px rgba(217, 155, 56, 0.3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.6);
 }
 
 .path-node-num {
   font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 0.92rem;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.28);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
+  font-weight: 800;
+  font-size: 1.25rem;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
-.path-node-theme {
-  font-size: 0.84rem;
-  font-weight: 600;
-  white-space: nowrap;
+/* 3D Jumping Pawn on Current Tile */
+.path-pawn-3d {
+  position: absolute;
+  top: -38px;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  pointer-events: none;
+  z-index: 6;
+  animation: pawnHop 1.7s ease-in-out infinite;
+}
+
+.path-pawn-svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.55));
+}
+
+.path-pawn-shadow {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  width: 28px;
+  height: 8px;
+  margin-left: -14px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  animation: pawnShadow 1.7s ease-in-out infinite;
+}
+
+@keyframes pawnHop {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-13px) scale(1.06);
+  }
+  65% {
+    transform: translateY(0) scale(0.97);
+  }
+}
+
+@keyframes pawnShadow {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  45% {
+    transform: scale(0.72);
+    opacity: 0.22;
+  }
 }
 
 .path-footer {
@@ -1378,6 +1446,8 @@ select {
   flex-wrap: wrap;
   padding-top: 0.85rem;
   border-top: 1px solid var(--border-subtle);
+  position: relative;
+  z-index: 2;
 }
 
 .path-level-bar {
@@ -1398,10 +1468,10 @@ select {
 
 @media (max-width: 600px) {
   .path-node.zig-left {
-    transform: translateX(-14px);
+    transform: translateX(-22px) rotateX(16deg);
   }
   .path-node.zig-right {
-    transform: translateX(14px);
+    transform: translateX(22px) rotateX(16deg);
   }
   .path-actions {
     width: 100%;

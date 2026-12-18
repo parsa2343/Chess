@@ -247,11 +247,15 @@ export class PuzzlesPage {
     const end = Math.min(VARIED_PATH.length, start + 12);
     const visibleTiles = VARIED_PATH.slice(start, end);
 
+    const pawnSvg = `<svg viewBox="0 0 45 45" class="path-pawn-svg">
+      <path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#58c488" stroke="#183626" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>`;
+
     this.root.innerHTML = `
       <div class="page-header">
         <div>
           <h1 class="page-title">Puzzles</h1>
-          <p class="page-subtitle">Follow the Puzzle Path—each step mixes a fresh tactical theme, or switch to themed Puzzle Boxes.</p>
+          <p class="page-subtitle">Follow the Puzzle Path—each step mixes a fresh tactical motif, or switch to themed Puzzle Boxes.</p>
         </div>
         <div class="stats-strip">
           <div class="stat-pill">Level <span class="stat-val">${level}</span></div>
@@ -266,7 +270,7 @@ export class PuzzlesPage {
           <div class="path-coach-bubble">${quote}</div>
         </div>
 
-        <div class="path-trail" aria-label="Puzzle Progression Path">
+        <div class="path-trail" id="path-trail" aria-label="Puzzle Progression Path">
           ${visibleTiles
             .map((p, offset) => {
               const globalIdx = start + offset;
@@ -274,10 +278,13 @@ export class PuzzlesPage {
               const isCurrent = globalIdx === currentIdx;
               const zigClass = offset % 2 === 1 ? 'zig-right' : 'zig-left';
               return `
-                <button class="path-node ${isSolved ? 'is-solved' : ''} ${isCurrent ? 'is-current' : ''} ${zigClass}" data-path-idx="${globalIdx}" title="${p.theme} (${p.difficulty} • ${p.rating})">
-                  ${isCurrent ? '<span class="path-pawn-marker">♟</span>' : ''}
+                <button class="path-node ${isSolved ? 'is-solved' : ''} ${isCurrent ? 'is-current' : ''} ${zigClass}" data-path-idx="${globalIdx}" title="Puzzle #${globalIdx + 1} (${p.difficulty} • ${p.rating})">
+                  ${
+                    isCurrent
+                      ? `<span class="path-pawn-3d" id="path-active-pawn"><span class="path-pawn-shadow"></span>${pawnSvg}</span>`
+                      : ''
+                  }
                   <span class="path-node-num">${isSolved ? '✓' : globalIdx + 1}</span>
-                  <span class="path-node-theme">${p.theme}</span>
                 </button>
               `;
             })
@@ -298,12 +305,18 @@ export class PuzzlesPage {
           <div class="path-actions">
             <button class="btn" id="btn-open-boxes" title="Browse Puzzle Boxes &amp; My Game Puzzles">☰ Boxes</button>
             <button class="btn btn-primary path-solve-btn" id="btn-solve-next-path">
-              Solve Puzzles (Step #${currentIdx + 1})
+              Solve Puzzles
             </button>
           </div>
         </div>
       </div>
     `;
+
+    // Center the current tile smoothly inside .path-trail
+    const currentTile = this.root.querySelector('.path-node.is-current');
+    if (currentTile) {
+      currentTile.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
 
     this.root.querySelector('#btn-solve-next-path')?.addEventListener('click', () => {
       this.loadPuzzle(VARIED_PATH[currentIdx], 'path');
@@ -317,7 +330,25 @@ export class PuzzlesPage {
     this.root.querySelectorAll('[data-path-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.pathIdx);
-        if (VARIED_PATH[idx]) this.loadPuzzle(VARIED_PATH[idx], 'path');
+        const targetPuzzle = VARIED_PATH[idx];
+        if (!targetPuzzle) return;
+
+        const pawn = this.root.querySelector('#path-active-pawn');
+        if (pawn && idx !== currentIdx) {
+          const pRect = pawn.getBoundingClientRect();
+          const tRect = btn.getBoundingClientRect();
+          const dx = tRect.left + tRect.width / 2 - (pRect.left + pRect.width / 2);
+          const dy = tRect.top + 6 - (pRect.top + pRect.height / 2);
+          pawn.style.animation = 'none';
+          pawn.style.transition = 'transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1)';
+          pawn.style.transform = `translate(${dx}px, ${dy - 14}px) scale(1.22)`;
+          playChessSound('move');
+          setTimeout(() => {
+            this.loadPuzzle(targetPuzzle, 'path');
+          }, 360);
+        } else {
+          this.loadPuzzle(targetPuzzle, 'path');
+        }
       });
     });
   }
