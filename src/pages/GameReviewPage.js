@@ -1,6 +1,8 @@
+import { Chess } from 'chess.js';
 import { ChessBoard } from '../components/ChessBoard.js';
 import { SAMPLE_GAMES } from '../data/sampleGames.js';
 import {
+  analyzePosition,
   cpToWinPct,
   extractPuzzlesFromReview,
   fetchChessComUserGames,
@@ -26,7 +28,7 @@ export class GameReviewPage {
 
     const prefs = getPrefs();
     this.defaultUsername = prefs.defaultChessComUser || '';
-    this.importMode = initialPgn ? 'pgn' : this.defaultUsername ? 'username' : 'pgn'; // 'pgn' | 'username'
+    this.importMode = initialPgn ? 'pgn' : this.defaultUsername ? 'username' : 'pgn'; // 'pgn' | 'username' | 'custom'
     this.pgnInput = initialPgn || SAMPLE_GAMES[0].pgn;
     this.usernameInput = this.defaultUsername;
     this.fetchedGames = [];
@@ -44,6 +46,13 @@ export class GameReviewPage {
     this.puzzleSide = 'both';
     this.importCollapsed = false;
     this.board = null;
+
+    // Custom Board interactive reviewer state
+    this.customChess = new Chess();
+    this.customEval = null;
+    this.customAnalyzing = false;
+    this.customLastMove = null;
+    this.customReqId = 0;
 
     this.handleKeyDown = this.handleKeyDown.bind(this);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -181,13 +190,118 @@ export class GameReviewPage {
     this.render();
   }
 
+  async evaluateCustomPosition() {
+    const reqId = ++this.customReqId;
+    this.customAnalyzing = true;
+    this.updateCustomOverlay();
+    try {
+      const res = await analyzePosition(this.customChess.fen(), { maxDepth: 4, timeMs: 150 });
+      if (reqId !== this.customReqId) return;
+      this.customEval = res;
+      this.customAnalyzing = false;
+      this.updateCustomOverlay();
+    } catch {
+      if (reqId !== this.customReqId) return;
+      this.customAnalyzing = false;
+      this.updateCustomOverlay();
+    }
+  }
+
+  handleCustomMove({ from, to, promotion }) {
+    const moved = this.customChess.move({ from, to, promotion: promotion || 'q' });
+    if (!moved) return;
+    this.customLastMove = { from: moved.from, to: moved.to };
+    if (moved.san.includes('#') || moved.san.includes('+')) playChessSound('check');
+    else if (moved.captured) playChessSound('capture');
+    else playChessSound('move');
+    this.customEval = null;
+    this.render();
+    this.evaluateCustomPosition();
+  }
+
+  customUndo() {
+    const undone = this.customChess.undo();
+    if (!undone) return;
+    this.customLastMove = null;
+    this.customEval = null;
+    this.render();
+    this.evaluateCustomPosition();
+  }
+
+  customReset() {
+    this.customChess = new Chess();
+    this.customLastMove = null;
+    this.customEval = null;
+    this.render();
+  }
+
+  playCustomBestReply() {
+    if (!this.customEval?.bestMoveSan) return;
+    const m = this.customChess.move(this.customEval.bestMoveSan);
+    if (!m) return;
+    this.customLastMove = { from: m.from, to: m.to };
+    if (m.san.includes('#') || m.san.includes('+')) playChessSound('check');
+    else if (m.captured) playChessSound('capture');
+    else playChessSound('move');
+    this.customEval = null;
+    this.render();
+    this.evaluateCustomPosition();
+  }
+
+  updateCustomOverlay() {
+    if (this.importMode !== 'custom') return;
+    if (this.board) {
+      this.board.setState({
+        fen: this.customChess.fen(),
+        orientation: this.orientation,
+        interactive: true,
+        lastMove: this.customLastMove,
+        arrows: this.getCurrentArrows(),
+        moveBadge: null,
+        showBadgePopup: false,
+      });
+    }
+    const ev = this.getCurrentEval();
+    const winPct = ev.mateIn !== null && ev.mateIn !== undefined ? (ev.mateIn > 0 ? 98 : 2) : cpToWinPct(ev.evalCp);
+    const whiteBar = this.root.querySelector('#eval-bar-white');
+    const evalText = formatEval(ev.evalCp, ev.mateIn);
+    const topLabel = this.root.querySelector('#eval-label-top');
+    const botLabel = this.root.querySelector('#eval-label-bottom');
+    if (whiteBar) {
+      const displayPct = this.orientation === 'w' ? winPct : 100 - winPct;
+      whiteBar.style.height = `${Math.max(4, Math.min(96, displayPct))}%`;
+    }
+    if (topLabel && botLabel) {
+      const whiteWinning = winPct >= 50;
+      topLabel.textContent = whiteWinning ? '' : evalText;
+      botLabel.textContent = whiteWinning ? evalText : '';
+    }
+    const coachEl = this.root.querySelector('#coach-callout');
+    if (coachEl) {
+      coachEl.innerHTML = this.renderCoachHtml();
+    }
+    const playBestBtn = this.root.querySelector('#btn-custom-play-best');
+    if (playBestBtn) {
+      playBestBtn.disabled = !this.customEval?.bestMoveSan || this.customAnalyzing;
+    }
+  }
+
   getCurrentEval() {
+    if (this.importMode === 'custom') {
+      return this.customEval || { evalCp: 20, mateIn: null };
+    }
     if (!this.review) return { evalCp: 20, mateIn: null };
     if (this.currentPly === 0) return this.review.initialEval;
     return this.review.moves[this.currentPly - 1].evalAfter;
   }
 
   getCurrentArrows() {
+    if (this.importMode === 'custom') {
+      if (this.customEval?.bestMoveFrom && this.customEval?.bestMoveTo) {
+        return [{ from: this.customEval.bestMoveFrom, to: this.customEval.bestMoveTo, color: '#4caf7d' }];
+      }
+      return [];
+    }
     if (!this.review || this.currentPly === 0) return [];
     const m = this.review.moves[this.currentPly - 1];
     const arrows = [];
@@ -201,6 +315,7 @@ export class GameReviewPage {
   }
 
   getCurrentMoveBadge() {
+    if (this.importMode === 'custom') return null;
     if (!this.review || this.currentPly === 0) return null;
     const m = this.review.moves[this.currentPly - 1];
     const cls = m.classification;
@@ -283,6 +398,43 @@ export class GameReviewPage {
   }
 
   renderCoachHtml() {
+    if (this.importMode === 'custom') {
+      const turnName = this.customChess.turn() === 'w' ? 'White' : 'Black';
+      if (this.customChess.isCheckmate()) {
+        return `<div class="coach-box is-good">
+          <div class="coach-title">Checkmate!</div>
+          <p class="coach-desc">${turnName === 'White' ? 'Black' : 'White'} delivered checkmate. Reset or Undo to explore another line.</p>
+        </div>`;
+      }
+      if (this.customChess.isDraw()) {
+        return `<div class="coach-box">
+          <div class="coach-title">Draw</div>
+          <p class="coach-desc">Position is a draw. Undo or Reset to continue exploring.</p>
+        </div>`;
+      }
+      if (this.customAnalyzing) {
+        return `<div class="coach-box">
+          <div class="coach-title">Calculating Best Response…</div>
+          <p class="coach-desc">Finding the strongest reply for ${turnName}…</p>
+        </div>`;
+      }
+      if (this.customEval?.bestMoveSan) {
+        const evText = formatEval(this.customEval.evalCp, this.customEval.mateIn);
+        const pvText = this.customEval.pv?.length ? this.customEval.pv.join(' ') : this.customEval.bestMoveSan;
+        return `<div class="coach-box is-good">
+          <div class="coach-title">
+            <span>Next Best Move for ${turnName}: ${this.customEval.bestMoveSan}</span>
+            <span class="badge-class cls-best">${evText}</span>
+          </div>
+          <p class="coach-desc">Green arrow shows ${turnName}’s strongest reply. Line: <strong style="font-family: var(--font-mono);">${pvText}</strong></p>
+        </div>`;
+      }
+      return `<div class="coach-box">
+        <div class="coach-title">Custom Game Reviewer</div>
+        <p class="coach-desc">Move any piece on the board for White or Black. After each move, the engine automatically shows the opposing player’s next best move.</p>
+      </div>`;
+    }
+
     if (!this.review) {
       return `<div class="coach-box">
         <div class="coach-title">Ready to Review</div>
@@ -314,6 +466,22 @@ export class GameReviewPage {
   }
 
   renderMoveRows() {
+    if (this.importMode === 'custom') {
+      const hist = this.customChess.history();
+      if (hist.length === 0) {
+        return '<div class="empty-state" style="padding: 1rem;">Move a piece on the board to start reviewing.</div>';
+      }
+      let html = '';
+      for (let i = 0; i < hist.length; i += 2) {
+        html += `<div class="move-row">
+          <div class="move-num">${Math.floor(i / 2) + 1}.</div>
+          <div class="move-cell"><span>${hist[i]}</span></div>
+          <div class="move-cell"><span>${hist[i + 1] || ''}</span></div>
+        </div>`;
+      }
+      return html;
+    }
+
     if (!this.parsedGame) return '<div class="empty-state">No game loaded.</div>';
     const moves = this.review ? this.review.moves : this.parsedGame.moves;
     let html = '';
@@ -405,13 +573,14 @@ export class GameReviewPage {
         <div>
           <div class="panel">
             <div class="panel-title" style="${this.importCollapsed ? 'margin-bottom: 0;' : ''}">
-              <span>${this.importCollapsed ? `${headers.white} vs ${headers.black}` : 'Import from Chess.com'}</span>
+              <span>${this.importCollapsed ? `${headers.white} vs ${headers.black}` : 'Game Reviewer'}</span>
               ${
                 this.importCollapsed
-                  ? `<button class="btn btn-sm" id="btn-toggle-import">Import / Change Game</button>`
+                  ? `<button class="btn btn-sm" id="btn-toggle-import">Import / Custom Board</button>`
                   : `<div class="segmented">
                       <button class="segmented-btn ${this.importMode === 'pgn' ? 'active' : ''}" data-import-mode="pgn">Paste PGN</button>
                       <button class="segmented-btn ${this.importMode === 'username' ? 'active' : ''}" data-import-mode="username">Chess.com User</button>
+                      <button class="segmented-btn ${this.importMode === 'custom' ? 'active' : ''}" data-import-mode="custom">Custom Board</button>
                     </div>`
               }
             </div>
@@ -421,7 +590,19 @@ export class GameReviewPage {
                 ? ''
                 : `
             ${
-              this.importMode === 'pgn'
+              this.importMode === 'custom'
+                ? `
+              <p style="font-size: 0.83rem; color: var(--text-secondary); margin: 0 0 0.75rem;">
+                Move pieces freely for White or Black. After every move, the engine automatically shows the opposing player’s next best move with a green arrow.
+              </p>
+              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                <button class="btn btn-sm btn-primary" id="btn-custom-play-best" ${!this.customEval?.bestMoveSan || this.customAnalyzing ? 'disabled' : ''}>Play Best Reply</button>
+                <button class="btn btn-sm" id="btn-custom-undo" ${this.customChess.history().length === 0 ? 'disabled' : ''}>Undo</button>
+                <button class="btn btn-sm" id="btn-custom-reset">Reset</button>
+                <button class="btn btn-sm btn-success" id="btn-custom-full-review" ${this.customChess.history().length < 2 ? 'disabled' : ''}>Full Review →</button>
+              </div>
+            `
+                : this.importMode === 'pgn'
                 ? `
               <textarea id="pgn-textarea" class="textarea-pgn" placeholder="Paste your Chess.com PGN code here...">${this.pgnInput}</textarea>
               <div class="chip-list">
@@ -585,24 +766,31 @@ export class GameReviewPage {
 
     // Mount Board
     const boardMount = this.root.querySelector('#review-board-mount');
-    const fen = this.parsedGame ? this.parsedGame.fens[this.currentPly] : undefined;
-    const lastMove =
-      this.parsedGame && this.currentPly > 0
-        ? {
-            from: this.parsedGame.moves[this.currentPly - 1].from,
-            to: this.parsedGame.moves[this.currentPly - 1].to,
-          }
-        : null;
+    const isCustom = this.importMode === 'custom';
+    const fen = isCustom
+      ? this.customChess.fen()
+      : this.parsedGame
+      ? this.parsedGame.fens[this.currentPly]
+      : undefined;
+    const lastMove = isCustom
+      ? this.customLastMove
+      : this.parsedGame && this.currentPly > 0
+      ? {
+          from: this.parsedGame.moves[this.currentPly - 1].from,
+          to: this.parsedGame.moves[this.currentPly - 1].to,
+        }
+      : null;
 
     const moveBadge = this.getCurrentMoveBadge();
     this.board = new ChessBoard(boardMount, {
       fen,
       orientation: this.orientation,
-      interactive: false,
+      interactive: isCustom,
       lastMove,
       arrows: this.getCurrentArrows(),
       moveBadge,
       showBadgePopup: this.shouldAutoShowPopup(moveBadge),
+      onMove: isCustom ? (mv) => this.handleCustomMove(mv) : null,
     });
 
     this.bindEvents();
@@ -632,6 +820,18 @@ export class GameReviewPage {
     this.root.querySelector('#btn-toggle-import')?.addEventListener('click', () => {
       this.importCollapsed = false;
       this.render();
+    });
+
+    this.root.querySelector('#btn-custom-play-best')?.addEventListener('click', () => this.playCustomBestReply());
+    this.root.querySelector('#btn-custom-undo')?.addEventListener('click', () => this.customUndo());
+    this.root.querySelector('#btn-custom-reset')?.addEventListener('click', () => this.customReset());
+    this.root.querySelector('#btn-custom-full-review')?.addEventListener('click', () => {
+      const pgn = this.customChess.pgn();
+      if (pgn) {
+        this.pgnInput = pgn;
+        this.importMode = 'pgn';
+        this.startReview(pgn);
+      }
     });
 
     this.root.querySelectorAll('[data-import-mode]').forEach((btn) => {
