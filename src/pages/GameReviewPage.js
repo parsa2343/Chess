@@ -52,6 +52,7 @@ export class GameReviewPage {
     this.customEval = null;
     this.customAnalyzing = false;
     this.customLastMove = null;
+    this.customRedoStack = [];
     this.customReqId = 0;
 
     this.handleKeyDown = this.handleKeyDown.bind(this);
@@ -79,6 +80,16 @@ export class GameReviewPage {
 
   handleKeyDown(e) {
     if (['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (this.importMode === 'custom') {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this.customUndo();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        this.customRedo();
+      }
+      return;
+    }
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       this.goToPly(this.currentPly - 1);
@@ -210,6 +221,7 @@ export class GameReviewPage {
   handleCustomMove({ from, to, promotion }) {
     const moved = this.customChess.move({ from, to, promotion: promotion || 'q' });
     if (!moved) return;
+    this.customRedoStack = [];
     this.customLastMove = { from: moved.from, to: moved.to };
     if (moved.san.includes('#') || moved.san.includes('+')) playChessSound('check');
     else if (moved.captured) playChessSound('capture');
@@ -222,14 +234,60 @@ export class GameReviewPage {
   customUndo() {
     const undone = this.customChess.undo();
     if (!undone) return;
+    this.customRedoStack.push(undone.san);
+    const hist = this.customChess.history({ verbose: true });
+    const prev = hist[hist.length - 1];
+    this.customLastMove = prev ? { from: prev.from, to: prev.to } : null;
+    this.customEval = null;
+    playChessSound('move');
+    this.render();
+    if (hist.length > 0) this.evaluateCustomPosition();
+  }
+
+  customRedo() {
+    if (this.customRedoStack.length === 0) return;
+    const nextSan = this.customRedoStack.pop();
+    const moved = this.customChess.move(nextSan);
+    if (!moved) return;
+    this.customLastMove = { from: moved.from, to: moved.to };
+    if (moved.san.includes('#') || moved.san.includes('+')) playChessSound('check');
+    else if (moved.captured) playChessSound('capture');
+    else playChessSound('move');
+    this.customEval = null;
+    this.render();
+    this.evaluateCustomPosition();
+  }
+
+  customGoFirst() {
+    while (this.customChess.history().length > 0) {
+      const u = this.customChess.undo();
+      if (u) this.customRedoStack.push(u.san);
+      else break;
+    }
     this.customLastMove = null;
     this.customEval = null;
+    playChessSound('move');
+    this.render();
+  }
+
+  customGoLast() {
+    if (this.customRedoStack.length === 0) return;
+    let last = null;
+    while (this.customRedoStack.length > 0) {
+      const san = this.customRedoStack.pop();
+      const m = this.customChess.move(san);
+      if (m) last = m;
+    }
+    this.customLastMove = last ? { from: last.from, to: last.to } : null;
+    this.customEval = null;
+    playChessSound('move');
     this.render();
     this.evaluateCustomPosition();
   }
 
   customReset() {
     this.customChess = new Chess();
+    this.customRedoStack = [];
     this.customLastMove = null;
     this.customEval = null;
     this.render();
@@ -239,6 +297,7 @@ export class GameReviewPage {
     if (!this.customEval?.bestMoveSan) return;
     const m = this.customChess.move(this.customEval.bestMoveSan);
     if (!m) return;
+    this.customRedoStack = [];
     this.customLastMove = { from: m.from, to: m.to };
     if (m.san.includes('#') || m.san.includes('+')) playChessSound('check');
     else if (m.captured) playChessSound('capture');
@@ -799,19 +858,23 @@ export class GameReviewPage {
   bindEvents() {
     this.root.querySelector('#btn-first')?.addEventListener('click', (e) => {
       e.currentTarget.blur();
-      this.goToPly(0);
+      if (this.importMode === 'custom') this.customGoFirst();
+      else this.goToPly(0);
     });
     this.root.querySelector('#btn-prev')?.addEventListener('click', (e) => {
       e.currentTarget.blur();
-      this.goToPly(this.currentPly - 1);
+      if (this.importMode === 'custom') this.customUndo();
+      else this.goToPly(this.currentPly - 1);
     });
     this.root.querySelector('#btn-next')?.addEventListener('click', (e) => {
       e.currentTarget.blur();
-      this.goToPly(this.currentPly + 1);
+      if (this.importMode === 'custom') this.customRedo();
+      else this.goToPly(this.currentPly + 1);
     });
     this.root.querySelector('#btn-last')?.addEventListener('click', (e) => {
       e.currentTarget.blur();
-      this.goToPly(this.parsedGame ? this.parsedGame.moves.length : 0);
+      if (this.importMode === 'custom') this.customGoLast();
+      else this.goToPly(this.parsedGame ? this.parsedGame.moves.length : 0);
     });
     this.root.querySelector('#btn-flip')?.addEventListener('click', () => {
       this.orientation = this.orientation === 'w' ? 'b' : 'w';
